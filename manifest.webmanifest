@@ -1,0 +1,19 @@
+{
+  "name": "WeatherNext 3 한국 날씨",
+  "short_name": "WN3 날씨",
+  "description": "Google DeepMind WeatherNext 3 기반 한국어 온다/안 온다 날씨 예보",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c1322",
+  "theme_color": "#0c1322",
+  "lang": "ko-KR",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

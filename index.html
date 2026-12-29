@@ -1,0 +1,2734 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>WeatherNext 3 한국 날씨 — 온다 / 안 온다 확실 예보</title>
+  <meta name="description" content="Google DeepMind WeatherNext 3 AI 모델 단독 기반 한국어 날씨 앱. 강수 확률(%) 대신 비 옴·눈 옴·안 옴과 강수량(mm)을 1시간 간격 및 10일 일별 그래프로 명확하게 제공합니다." />
+  <meta name="theme-color" content="#0c1322" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%230c1322'/%3E%3Cpath d='M13 27h22a7.5 7.5 0 0 0 1.4-14.87A10.5 10.5 0 0 0 16.2 9.5 8 8 0 0 0 13 27Z' fill='%23cbd5e1'/%3E%3Cpath d='M19 36c0 2.2-1.8 4-3.2 4s-3.2-1.8-3.2-4c0-1.9 3.2-5.8 3.2-5.8S19 34.1 19 36Z' fill='%2338bdf8'/%3E%3Cg stroke='%2367e8f9' stroke-width='2.2' stroke-linecap='round'%3E%3Cline x1='32' y1='31' x2='32' y2='41'/%3E%3Cline x1='27.7' y1='33.5' x2='36.3' y2='38.5'/%3E%3Cline x1='36.3' y1='33.5' x2='27.7' y2='38.5'/%3E%3C/g%3E%3C/svg%3E" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--background, #0c1322);
+      color: var(--foreground, #eef3fa);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    body.standalone-light {
+      background-color: #f4f7fb;
+      color: #0f172a;
+    }
+
+    .surface-card {
+      background-color: var(--card, #141e33);
+      border: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+    }
+    body.standalone-light .surface-card {
+      background-color: #ffffff;
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    .surface-subtle {
+      background-color: var(--secondary, rgba(148, 163, 184, 0.1));
+    }
+    body.standalone-light .surface-subtle {
+      background-color: #edf2f8;
+    }
+
+    .text-main { color: var(--foreground, #eef3fa); }
+    body.standalone-light .text-main { color: #0f172a; }
+
+    .text-muted { color: var(--muted-foreground, #94a3b8); }
+    body.standalone-light .text-muted { color: #475569; }
+
+    .border-hairline { border-color: var(--border, rgba(148, 163, 184, 0.16)); }
+    body.standalone-light .border-hairline { border-color: rgba(15, 23, 42, 0.09); }
+
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* Hero atmospheric sky header band */
+    .hero-sky {
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-sky-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      opacity: 0.72;
+    }
+
+    /* Completely hide scrollbar on chip strips while preserving scroll */
+    .chip-scroll {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .chip-scroll::-webkit-scrollbar { display: none; }
+
+    /* Subtle thin scrollbar on the main hourly timeline strip */
+    .no-scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { height: 5px; width: 5px; }
+    .no-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .no-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+    }
+
+    /* Verdict badge tokens (meteorological palette: sky blue rain, icy cyan snow, calm emerald dry) */
+    .badge-rain {
+      background: rgba(2, 132, 199, 0.18);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.34);
+    }
+    html.light .badge-rain, body.standalone-light .badge-rain {
+      background: #e0f2fe;
+      color: #0369a1;
+      border-color: #7dd3fc;
+    }
+
+    .badge-snow {
+      background: rgba(6, 182, 212, 0.18);
+      color: #67e8f9;
+      border: 1px solid rgba(103, 232, 249, 0.38);
+    }
+    html.light .badge-snow, body.standalone-light .badge-snow {
+      background: #cffafe;
+      color: #0e7490;
+      border-color: #67e8f9;
+    }
+
+    .badge-sleet {
+      background: rgba(14, 165, 233, 0.18);
+      color: #7dd3fc;
+      border: 1px solid rgba(103, 232, 249, 0.36);
+    }
+    html.light .badge-sleet, body.standalone-light .badge-sleet {
+      background: #e0f7fa;
+      color: #0369a1;
+      border-color: #38bdf8;
+    }
+
+    .badge-dry {
+      background: rgba(16, 185, 129, 0.13);
+      color: #34d399;
+      border: 1px solid rgba(52, 211, 153, 0.28);
+    }
+    html.light .badge-dry, body.standalone-light .badge-dry {
+      background: #ecfdf5;
+      color: #047857;
+      border-color: #a7f3d0;
+    }
+
+    .badge-dry-muted {
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--muted-foreground, #94a3b8);
+    }
+    html.light .badge-dry-muted, body.standalone-light .badge-dry-muted {
+      background: #f1f5f9;
+      color: #64748b;
+    }
+
+    .text-rain-accent { color: #38bdf8; }
+    .text-snow-accent { color: #22d3ee; }
+    .text-dry-accent { color: #34d399; }
+    .text-warn-accent { color: #fbbf24; }
+    html.light .text-rain-accent, body.standalone-light .text-rain-accent { color: #0284c7; }
+    html.light .text-snow-accent, body.standalone-light .text-snow-accent { color: #0891b2; }
+    html.light .text-dry-accent, body.standalone-light .text-dry-accent { color: #059669; }
+    html.light .text-warn-accent, body.standalone-light .text-warn-accent { color: #b45309; }
+
+    .hour-col {
+      transition: background-color 140ms ease, transform 140ms ease;
+    }
+    .hour-col:hover {
+      background-color: rgba(148, 163, 184, 0.1);
+    }
+    .hour-col.active {
+      background-color: rgba(56, 189, 248, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    html.light .hour-col.active, body.standalone-light .hour-col.active {
+      background-color: #e0f2fe;
+      box-shadow: inset 0 0 0 1px #7dd3fc;
+    }
+
+    .daily-col {
+      transition: background-color 140ms ease, box-shadow 140ms ease;
+    }
+    .daily-col-alt {
+      background-color: rgba(148, 163, 184, 0.065);
+    }
+    html.light .daily-col-alt, body.standalone-light .daily-col-alt {
+      background-color: rgba(15, 23, 42, 0.035);
+    }
+    .daily-col:hover {
+      background-color: rgba(56, 189, 248, 0.11);
+    }
+    .daily-col.selected {
+      box-shadow: inset 0 2px 0 0 #38bdf8;
+    }
+
+    .metric-pill {
+      border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
+      background-color: transparent;
+      color: var(--muted-foreground, #94a3b8);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .metric-pill:hover {
+      color: var(--foreground, #eef3fa);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+    .metric-pill.active {
+      background-color: rgba(148, 163, 184, 0.16);
+      border-color: rgba(148, 163, 184, 0.55);
+      color: var(--foreground, #eef3fa);
+      font-weight: 600;
+    }
+    html.light .metric-pill.active, body.standalone-light .metric-pill.active {
+      background-color: #e0f2fe;
+      border-color: #38bdf8;
+      color: #0369a1;
+    }
+
+    .seg-btn {
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg-btn.active {
+      background-color: var(--primary, #0284c7);
+      color: var(--primary-foreground, #ffffff);
+      font-weight: 600;
+    }
+
+    .temp-range-track {
+      background: rgba(148, 163, 184, 0.18);
+    }
+    html.light .temp-range-track, body.standalone-light .temp-range-track {
+      background: rgba(15, 23, 42, 0.09);
+    }
+
+    .modal-backdrop {
+      background: rgba(4, 10, 22, 0.62);
+      backdrop-filter: blur(4px);
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <div id="app" class="max-w-3xl mx-auto px-3 sm:px-5 py-3 sm:py-5 space-y-4">
+
+    <!-- Top Navigation & Location Bar -->
+    <header class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="btn-open-search" type="button"
+          class="flex items-center gap-2 px-3 py-2 rounded-xl surface-card hover:opacity-90 transition text-left min-w-0"
+          aria-label="지역 검색">
+          <svg class="w-4 h-4 shrink-0 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 id="city-title" class="text-base sm:text-lg font-bold tracking-tight truncate leading-tight text-main">서울</h1>
+            <p id="city-sub" class="text-xs text-muted truncate">서울특별시 · 5km AI 격자</p>
+          </div>
+          <svg class="w-4 h-4 shrink-0 text-muted ml-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+
+        <button id="btn-gps" type="button" title="현재 위치 날씨"
+          class="p-2.5 rounded-xl surface-card hover:opacity-90 transition shrink-0 text-main"
+          aria-label="현재 위치">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-settings" type="button" title="온다/안 온다 판정 기준 설정"
+          class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl surface-card hover:opacity-90 transition text-xs font-medium text-main"
+          aria-label="판정 기준 설정">
+          <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z"/><path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 2v2m0 16v2m8-10h2M2 12h2"/>
+          </svg>
+          <span id="threshold-label-short" class="hidden sm:inline">표준 판정</span>
+        </button>
+
+        <button id="btn-refresh" type="button" title="예보 새로고침"
+          class="p-2.5 rounded-xl surface-card hover:opacity-90 transition text-main"
+          aria-label="새로고침">
+          <svg id="refresh-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
+          </svg>
+        </button>
+
+        <button id="btn-theme" type="button" title="라이트/다크 전환"
+          class="hidden p-2.5 rounded-xl surface-card hover:opacity-90 transition text-main"
+          aria-label="테마 전환">
+          <svg id="theme-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quick Favorite City Chips -->
+    <nav id="fav-chips" class="flex items-center gap-1.5 overflow-x-auto chip-scroll pb-0.5" aria-label="즐겨찾기 도시"></nav>
+
+    <!-- Collapsible Threshold Settings Drawer -->
+    <section id="settings-panel" class="hidden surface-card rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-main">온다 / 안 온다 판정 민감도</h2>
+          <p class="text-xs text-muted mt-0.5">WeatherNext 3의 64개 앙상블 시나리오 결과를 기준으로 강수 여부를 확정합니다.</p>
+        </div>
+        <button id="btn-close-settings" type="button" class="text-xs text-muted hover:text-main px-2 py-1">닫기</button>
+      </div>
+      <div id="threshold-options" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+      <p class="text-xs text-muted pt-1 border-t border-hairline">
+        눈·비 구분: 2m 기온과 이슬점으로 계산한 <strong>습구온도(Tw)</strong>가 0.5°C 이하(또는 기온 0°C 이하)면 <strong>눈</strong>, 0.5~1.3°C면 <strong>진눈깨비</strong>, 그 이상이면 <strong>비</strong>로 판정합니다.
+      </p>
+    </section>
+
+    <!-- Status Notice (Loading / Snapshot Fallback / Error) -->
+    <div id="status-banner" class="hidden rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 surface-card"></div>
+
+    <!-- Main Hero Section (Weawow Atmospheric Hero + Clear Binary Verdict) -->
+    <main class="space-y-4">
+      <section id="hero-card" class="hero-sky surface-card rounded-2xl p-4 sm:p-6">
+        <canvas id="sky-canvas" class="hero-sky-canvas"></canvas>
+        <div class="relative z-10 space-y-4">
+
+          <!-- Top Meta Line -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-medium text-muted">Google DeepMind <strong class="text-main">WeatherNext 3</strong> · 5km AI</span>
+            <span id="data-source-pill" class="tabular-nums text-muted">불러오는 중...</span>
+          </div>
+
+          <!-- Big Binary Verdict Banner (Zero Percentages!) -->
+          <div id="hero-verdict-box" class="rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div id="hero-verdict-icon" class="w-11 h-11 shrink-0 flex items-center justify-center"></div>
+              <div class="min-w-0">
+                <div id="hero-verdict-title" class="text-base sm:text-lg font-bold tracking-tight">분석 중...</div>
+                <div id="hero-verdict-sub" class="text-xs opacity-90 mt-0.5">잠시만 기다려 주세요</div>
+              </div>
+            </div>
+            <div id="hero-verdict-mm" class="text-right shrink-0 tabular-nums"></div>
+          </div>
+
+          <!-- Current Temp & Key Summary -->
+          <div class="flex items-end justify-between gap-4 pt-1">
+            <div class="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div id="hero-main-icon" class="w-16 h-16 sm:w-20 sm:h-20 shrink-0"></div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-3 sm:gap-4">
+                  <span id="hero-temp" class="text-5xl sm:text-6xl font-bold tracking-tighter tabular-nums leading-none text-main">--°</span>
+                  <div class="pl-3 sm:pl-3.5 border-l border-hairline flex flex-col justify-center">
+                    <span class="text-xs font-medium text-muted leading-tight">체감</span>
+                    <span id="hero-feels" class="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums leading-none text-main mt-0.5">--°</span>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-2 tabular-nums">
+                  <span id="hero-cond-text" class="text-sm sm:text-base font-semibold text-main">--</span>
+                  <span class="text-muted text-sm">·</span>
+                  <span id="hero-temp-meta" class="text-sm sm:text-base font-medium text-muted">최저 --° / 최고 --°</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="hidden sm:flex flex-col items-end text-xs text-muted space-y-1 tabular-nums">
+              <div id="hero-side-precip">오늘 강수량: --</div>
+              <div id="hero-side-wind">바람: --</div>
+              <div id="hero-side-humidity">습도: --</div>
+            </div>
+          </div>
+
+          <!-- Next 24h Quick Precipitation Strip -->
+          <div id="hero-next-precip-note" class="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-xs text-muted"></div>
+        </div>
+      </section>
+
+      <!-- Unified Forecast Card (시간별 예보 | 일별 예보 Switcher) -->
+      <section id="forecast-card" class="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-start sm:items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="forecast-heading" class="text-base font-bold text-main">시간별 예보</h2>
+            <p id="forecast-subtitle" class="text-xs text-muted mt-0.5">WeatherNext 3 원본 1시간 간격 예보</p>
+          </div>
+
+          <!-- 시간별 / 일별 예보 전환 버튼 -->
+          <div class="inline-flex shrink-0 rounded-xl p-1 surface-subtle text-xs" role="tablist" aria-label="예보 보기 전환">
+            <button id="btn-mode-hourly" type="button" role="tab" aria-selected="true"
+              class="seg-btn active px-3 py-1.5 rounded-lg whitespace-nowrap">시간별</button>
+            <button id="btn-mode-daily" type="button" role="tab" aria-selected="false"
+              class="seg-btn px-3 py-1.5 rounded-lg text-muted whitespace-nowrap">일별</button>
+          </div>
+        </div>
+
+        <!-- [TAB 1] Hourly Forecast View (Fixed 1-Hour Native Resolution) -->
+        <div id="hourly-view" class="space-y-3">
+          <div id="hourly-day-tabs" class="flex items-center gap-1.5 overflow-x-auto chip-scroll pb-0.5" role="tablist" aria-label="날짜 선택"></div>
+
+          <div id="hourly-scroll-wrap" class="overflow-x-auto no-scrollbar pb-1">
+            <div id="hourly-inner" class="inline-block min-w-full">
+              <div id="hourly-chart-container" class="w-full"></div>
+              <div id="hourly-columns" class="flex gap-1.5 pt-1"></div>
+            </div>
+          </div>
+
+          <div id="hour-detail-bar" class="rounded-xl p-3 surface-subtle text-xs grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums"></div>
+        </div>
+
+        <!-- [TAB 2] Weawow-Style Daily Column Graph View -->
+        <div id="daily-view" class="hidden space-y-3">
+          <div id="daily-scroll-wrap" class="overflow-x-auto chip-scroll -mx-1 px-1 pb-0.5">
+            <div id="daily-columns" class="inline-flex min-w-full rounded-xl overflow-hidden border border-hairline"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div id="daily-metric-pills" class="flex items-center gap-1.5" role="group" aria-label="일별 하단 지표">
+              <button type="button" data-daily-metric="precip" class="metric-pill active px-3 py-1.5 rounded-full text-xs whitespace-nowrap">강수 <span class="opacity-70">mm</span></button>
+              <button type="button" data-daily-metric="wind" class="metric-pill px-3 py-1.5 rounded-full text-xs whitespace-nowrap">바람 <span class="opacity-70">m/s</span></button>
+              <button type="button" data-daily-metric="pressure" class="metric-pill px-3 py-1.5 rounded-full text-xs whitespace-nowrap">기압 <span class="opacity-70">hPa</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Detailed Atmospheric Metrics (Weawow 2x3 Clean Grid) -->
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-base font-bold text-main">현재 상세 기상</h2>
+          <span id="detail-time-label" class="text-xs text-muted tabular-nums"></span>
+        </div>
+        <div id="metrics-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+      </section>
+
+      <!-- Sunrise & Sunset Section (Weawow Solar Horizon Card) -->
+      <section id="sun-card" class="surface-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-base font-bold text-main">일출 · 일몰</h2>
+          <span id="sun-daylight-label" class="text-xs text-muted tabular-nums">낮 길이 --</span>
+        </div>
+
+        <div id="sun-arc-wrap" class="w-full pt-1"></div>
+
+        <div class="grid grid-cols-3 items-center gap-2 pt-1 tabular-nums">
+          <div class="text-left">
+            <div class="inline-flex items-center gap-1 text-xs text-muted">
+              <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v4m-6.36 1.64 2.83 2.83M18.36 7.64l-2.83 2.83M2 18h20M7 18a5 5 0 0 1 10 0"/>
+              </svg>
+              <span>일출</span>
+            </div>
+            <div id="sun-rise-time" class="text-xl sm:text-2xl font-bold text-main mt-0.5">--:--</div>
+          </div>
+
+          <div id="sun-center-status" class="text-center"></div>
+
+          <div class="text-right">
+            <div class="inline-flex items-center justify-end gap-1 text-xs text-muted">
+              <span>일몰</span>
+              <svg class="w-3.5 h-3.5 text-orange-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 10V2m-6.36 5.64 2.83 2.83M18.36 7.64l-2.83 2.83M2 18h20M7 18a5 5 0 0 1 10 0"/>
+              </svg>
+            </div>
+            <div id="sun-set-time" class="text-xl sm:text-2xl font-bold text-main mt-0.5">--:--</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer Attribution & Model Transparency -->
+    <footer class="pt-2 pb-4 text-xs text-muted space-y-1 text-center">
+      <p>데이터: Google DeepMind <strong>WeatherNext 3</strong> (via Open-Meteo Ensemble API · 기온 0.05° / 강수 0.1° 격자)</p>
+      <p>강수 확률(%) 대신 64개 앙상블 합의 강수량(mm)으로 온다/안 온다를 표시합니다. 기상 특보는 기상청 공식 발표를 함께 확인하세요.</p>
+    </footer>
+  </div>
+
+  <!-- Search Modal (Mobile Sheet / Desktop Dialog) -->
+  <div id="search-modal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-5">
+    <div class="surface-card rounded-2xl w-full max-w-md max-h-[82vh] flex flex-col overflow-hidden shadow-2xl mt-4 sm:mt-0">
+      <div class="p-3.5 border-b border-hairline flex items-center gap-2">
+        <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input id="search-input" type="text" autocomplete="off"
+          placeholder="시·군·구·읍·면·동 검색 (예: 서대문구, 홍제동, 정자동)"
+          class="w-full bg-transparent text-sm text-main outline-none placeholder:text-muted" />
+        <button id="btn-run-search" type="button" class="text-xs font-semibold text-rain-accent hover:opacity-80 px-2 py-1 shrink-0">검색</button>
+        <button id="btn-close-search" type="button" class="text-xs text-muted hover:text-main px-2 py-1 shrink-0">닫기</button>
+      </div>
+      <div id="search-results" class="overflow-y-auto p-2 space-y-1 flex-1"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. KOREAN CITIES & ALL METRO/MAJOR DISTRICTS DIRECTORY (170+ locations)
+    // =========================================================================
+    const KR_CITIES = [
+      // 서울특별시 전체 25개 자치구
+      { name: "서울", admin: "서울특별시", lat: 37.5665, lon: 126.9780, alias: "seoul 광화문 시청" },
+      { name: "강남구", admin: "서울특별시", lat: 37.5172, lon: 127.0473, alias: "강남 역삼 삼성 대치 청담 압구정 논현 신사 개포 도곡 수서" },
+      { name: "강동구", admin: "서울특별시", lat: 37.5301, lon: 127.1238, alias: "천호 길동 고덕 암사 둔촌 명일 성내" },
+      { name: "강북구", admin: "서울특별시", lat: 37.6396, lon: 127.0257, alias: "수유 미아 번동 우이동" },
+      { name: "서울 강서구", admin: "서울특별시", lat: 37.5509, lon: 126.8495, alias: "김포공항 마곡 화곡 방화 가양 발산 등촌 염창" },
+      { name: "관악구", admin: "서울특별시", lat: 37.4784, lon: 126.9516, alias: "신림 봉천 서울대 낙성대 남현" },
+      { name: "광진구", admin: "서울특별시", lat: 37.5385, lon: 127.0823, alias: "건대 자양 구의 광장 화양 중곡 능동" },
+      { name: "구로구", admin: "서울특별시", lat: 37.4954, lon: 126.8874, alias: "구로 신도림 개봉 오류 고척 천왕" },
+      { name: "금천구", admin: "서울특별시", lat: 37.4569, lon: 126.8955, alias: "가산 독산 시흥" },
+      { name: "노원구", admin: "서울특별시", lat: 37.6542, lon: 127.0568, alias: "노원 상계 중계 하계 공릉 월계" },
+      { name: "도봉구", admin: "서울특별시", lat: 37.6688, lon: 127.0471, alias: "창동 쌍문 방학 도봉" },
+      { name: "동대문구", admin: "서울특별시", lat: 37.5744, lon: 127.0396, alias: "청량리 회기 이문 휘경 답십리 장안 전농 용두 제기" },
+      { name: "동작구", admin: "서울특별시", lat: 37.5124, lon: 126.9393, alias: "노량진 사당 상도 흑석 대방 신대방" },
+      { name: "마포구", admin: "서울특별시", lat: 37.5663, lon: 126.9014, alias: "홍대 합정 연남 서교 망원 상암 공덕 아현 성산" },
+      { name: "서대문구", admin: "서울특별시", lat: 37.5791, lon: 126.9368, alias: "홍제 홍은 연희 신촌 북아현 남가좌 북가좌 충정로" },
+      { name: "서초구", admin: "서울특별시", lat: 37.4837, lon: 127.0324, alias: "서초 반포 잠원 방배 양재 우면 내곡 교대" },
+      { name: "성동구", admin: "서울특별시", lat: 37.5633, lon: 127.0371, alias: "성수 왕십리 옥수 금호 행당 마장 응봉" },
+      { name: "성북구", admin: "서울특별시", lat: 37.5894, lon: 127.0167, alias: "성북 길음 정릉 돈암 안암 석관 장위 월곡" },
+      { name: "송파구", admin: "서울특별시", lat: 37.5145, lon: 127.1059, alias: "잠실 석촌 방이 문정 가락 송파 풍납 오금 위례" },
+      { name: "양천구", admin: "서울특별시", lat: 37.5170, lon: 126.8665, alias: "목동 신정 신월" },
+      { name: "영등포구", admin: "서울특별시", lat: 37.5264, lon: 126.8963, alias: "여의도 문래 당산 영등포 대림 신길 양평" },
+      { name: "용산구", admin: "서울특별시", lat: 37.5326, lon: 126.9905, alias: "이태원 한남 용산 이촌 해방촌 효창 후암" },
+      { name: "은평구", admin: "서울특별시", lat: 37.6027, lon: 126.9291, alias: "연신내 불광 응암 녹번 갈현 진관 수색 증산" },
+      { name: "종로구", admin: "서울특별시", lat: 37.5730, lon: 126.9794, alias: "종로 혜화 대학로 삼청 부암 평창 익선 인사" },
+      { name: "서울 중구", admin: "서울특별시", lat: 37.5641, lon: 126.9979, alias: "명동 을지로 충무로 신당 약수 동대문 회현 남산" },
+      { name: "중랑구", admin: "서울특별시", lat: 37.6066, lon: 127.0927, alias: "면목 상봉 중화 망우 신내 묵동" },
+      // 부산광역시 전체 구·군
+      { name: "부산", admin: "부산광역시", lat: 35.1796, lon: 129.0756, alias: "busan 서면 남포" },
+      { name: "해운대구", admin: "부산광역시", lat: 35.1631, lon: 129.1636, alias: "해운대 우동 좌동 중동 센텀 마린시티 송정" },
+      { name: "수영구", admin: "부산광역시", lat: 35.1456, lon: 129.1131, alias: "광안리 광안 남천 민락" },
+      { name: "부산진구", admin: "부산광역시", lat: 35.1630, lon: 129.0531, alias: "서면 전포 부전 양정 가야" },
+      { name: "동래구", admin: "부산광역시", lat: 35.2048, lon: 129.0837, alias: "동래 온천장 사직 명륜" },
+      { name: "부산 남구", admin: "부산광역시", lat: 35.1366, lon: 129.0843, alias: "대연 용호 경성대" },
+      { name: "연제구", admin: "부산광역시", lat: 35.1763, lon: 129.0798, alias: "연산 거제" },
+      { name: "금정구", admin: "부산광역시", lat: 35.2429, lon: 129.0924, alias: "부산대 장전 구서 남산" },
+      { name: "부산 북구", admin: "부산광역시", lat: 35.1972, lon: 128.9903, alias: "화명 덕천 구포 만덕" },
+      { name: "사상구", admin: "부산광역시", lat: 35.1526, lon: 128.9912, alias: "괘법 덕포 주례" },
+      { name: "사하구", admin: "부산광역시", lat: 35.1045, lon: 128.9748, alias: "하단 다대포 괴정" },
+      { name: "부산 강서구", admin: "부산광역시", lat: 35.2122, lon: 128.9806, alias: "명지 김해공항 녹산" },
+      { name: "부산 중구", admin: "부산광역시", lat: 35.1066, lon: 129.0323, alias: "남포동 광복동 중앙동" },
+      { name: "부산 동구", admin: "부산광역시", lat: 35.1293, lon: 129.0455, alias: "부산역 초량 범일" },
+      { name: "부산 서구", admin: "부산광역시", lat: 35.0979, lon: 129.0243, alias: "송도해수욕장 대신동" },
+      { name: "영도구", admin: "부산광역시", lat: 35.0912, lon: 129.0679, alias: "영도 태종대" },
+      { name: "기장군", admin: "부산광역시", lat: 35.2446, lon: 129.2223, alias: "기장 정관 일광 오시리아" },
+      // 인천광역시 전체 구·군
+      { name: "인천", admin: "인천광역시", lat: 37.4563, lon: 126.7052, alias: "incheon" },
+      { name: "연수구", admin: "인천광역시", lat: 37.4102, lon: 126.6783, alias: "송도 송도국제도시 연수 동춘 옥련" },
+      { name: "남동구", admin: "인천광역시", lat: 37.4472, lon: 126.7315, alias: "구월 논현 간석 만수 서창" },
+      { name: "부평구", admin: "인천광역시", lat: 37.5074, lon: 126.7219, alias: "부평 삼산 산곡 청천" },
+      { name: "계양구", admin: "인천광역시", lat: 37.5375, lon: 126.7377, alias: "계산 작전 귤현" },
+      { name: "인천 서구", admin: "인천광역시", lat: 37.5455, lon: 126.6760, alias: "청라 검단 루원시티 석남" },
+      { name: "미추홀구", admin: "인천광역시", lat: 37.4636, lon: 126.6503, alias: "주안 용현 학익 숭의" },
+      { name: "인천 중구", admin: "인천광역시", lat: 37.4738, lon: 126.6217, alias: "인천공항 영종도 차이나타운 월미도" },
+      { name: "인천 동구", admin: "인천광역시", lat: 37.4739, lon: 126.6433, alias: "동인천 송림" },
+      { name: "강화군", admin: "인천광역시", lat: 37.7465, lon: 126.4880, alias: "강화도 석모도" },
+      // 대구광역시 전체 구·군
+      { name: "대구", admin: "대구광역시", lat: 35.8714, lon: 128.6014, alias: "daegu 동성로" },
+      { name: "수성구", admin: "대구광역시", lat: 35.8581, lon: 128.6306, alias: "범어 만촌 황금 지산 수성못" },
+      { name: "달서구", admin: "대구광역시", lat: 35.8299, lon: 128.5327, alias: "월배 성서 상인 죽전" },
+      { name: "대구 중구", admin: "대구광역시", lat: 35.8693, lon: 128.6062, alias: "동성로 반월당 삼덕" },
+      { name: "대구 동구", admin: "대구광역시", lat: 35.8868, lon: 128.6355, alias: "동대구 혁신도시 율하 팔공산" },
+      { name: "대구 북구", admin: "대구광역시", lat: 35.8858, lon: 128.5829, alias: "칠곡 침산 산격 복현" },
+      { name: "대구 서구", admin: "대구광역시", lat: 35.8719, lon: 128.5592, alias: "평리 내당 비산" },
+      { name: "대구 남구", admin: "대구광역시", lat: 35.8460, lon: 128.5977, alias: "대명 봉덕 앞산" },
+      { name: "달성군", admin: "대구광역시", lat: 35.7747, lon: 128.4314, alias: "다사 화원 테크노폴리스 현풍" },
+      // 대전광역시 전체 5개 구
+      { name: "대전", admin: "대전광역시", lat: 36.3504, lon: 127.3845, alias: "daejeon" },
+      { name: "유성구", admin: "대전광역시", lat: 36.3622, lon: 127.3561, alias: "유성 봉명 도안 노은 관평 대덕" },
+      { name: "대전 서구", admin: "대전광역시", lat: 36.3555, lon: 127.3837, alias: "둔산 월평 탄방 갈마 관저" },
+      { name: "대전 중구", admin: "대전광역시", lat: 36.3257, lon: 127.4214, alias: "은행 선화 오류 문화" },
+      { name: "대전 동구", admin: "대전광역시", lat: 36.3120, lon: 127.4549, alias: "대전역 가오 용운" },
+      { name: "대덕구", admin: "대전광역시", lat: 36.3467, lon: 127.4157, alias: "송촌 신탄진 오정" },
+      // 광주광역시 전체 5개 구
+      { name: "광주", admin: "광주광역시", lat: 35.1595, lon: 126.8526, alias: "gwangju" },
+      { name: "광주 서구", admin: "광주광역시", lat: 35.1520, lon: 126.8895, alias: "상무 치평 풍암 금호 화정" },
+      { name: "광산구", admin: "광주광역시", lat: 35.1396, lon: 126.7937, alias: "수완 첨단 송정 월곡 하남" },
+      { name: "광주 북구", admin: "광주광역시", lat: 35.1742, lon: 126.9121, alias: "전남대 용봉 일곡 첨단2" },
+      { name: "광주 남구", admin: "광주광역시", lat: 35.1329, lon: 126.9025, alias: "봉선 진월 효천 양림" },
+      { name: "광주 동구", admin: "광주광역시", lat: 35.1461, lon: 126.9231, alias: "충장로 금남로 학동 무등산" },
+      // 울산광역시 전체 구·군 & 세종
+      { name: "울산", admin: "울산광역시", lat: 35.5384, lon: 129.3114, alias: "ulsan" },
+      { name: "울산 남구", admin: "울산광역시", lat: 35.5438, lon: 129.3301, alias: "삼산 달동 옥동 무거 신정" },
+      { name: "울산 중구", admin: "울산광역시", lat: 35.5694, lon: 129.3327, alias: "성남동 태화동 혁신도시" },
+      { name: "울산 북구", admin: "울산광역시", lat: 35.5826, lon: 129.3611, alias: "송정 매곡 호계" },
+      { name: "울산 동구", admin: "울산광역시", lat: 35.5048, lon: 129.4163, alias: "방어 일산 전하" },
+      { name: "울주군", admin: "울산광역시", lat: 35.5223, lon: 129.2422, alias: "언양 범서 온산 간절곶" },
+      { name: "세종", admin: "세종특별자치시", lat: 36.4801, lon: 127.2890, alias: "sejong 어진 도담 나성 아름 조치원" },
+      // 경기도 시·구
+      { name: "수원", admin: "경기도", lat: 37.2636, lon: 127.0286, alias: "수원시 광교" },
+      { name: "영통구", admin: "경기도 수원시", lat: 37.2596, lon: 127.0465, alias: "광교 영통 매탄 망포 원천" },
+      { name: "팔달구", admin: "경기도 수원시", lat: 37.2825, lon: 127.0200, alias: "인계 행궁 매교 화서" },
+      { name: "장안구", admin: "경기도 수원시", lat: 37.3040, lon: 127.0103, alias: "정자 조원 천천 율전" },
+      { name: "권선구", admin: "경기도 수원시", lat: 37.2576, lon: 126.9719, alias: "호매실 권선 금곡 곡반정" },
+      { name: "분당구", admin: "경기도 성남시", lat: 37.3827, lon: 127.1189, alias: "분당 판교 정자 서현 수내 야탑 미금 이매 삼평" },
+      { name: "수정구", admin: "경기도 성남시", lat: 37.4503, lon: 127.1456, alias: "위례 태평 신흥 복정 고등" },
+      { name: "중원구", admin: "경기도 성남시", lat: 37.4307, lon: 127.1372, alias: "모란 상대원 금광 은행" },
+      { name: "수지구", admin: "경기도 용인시", lat: 37.3221, lon: 127.0977, alias: "수지 죽전 풍덕천 성복 상현 동천" },
+      { name: "기흥구", admin: "경기도 용인시", lat: 37.2804, lon: 127.1147, alias: "기흥 구갈 동백 보정 구성 영덕" },
+      { name: "처인구", admin: "경기도 용인시", lat: 37.2343, lon: 127.2014, alias: "용인 에버랜드 역북 김량장" },
+      { name: "일산동구", admin: "경기도 고양시", lat: 37.6587, lon: 126.7749, alias: "일산 백석 마두 장항 정발산 식사 풍동" },
+      { name: "일산서구", admin: "경기도 고양시", lat: 37.6752, lon: 126.7506, alias: "주엽 대화 탄현 덕이 일산 킨텍스" },
+      { name: "덕양구", admin: "경기도 고양시", lat: 37.6375, lon: 126.8323, alias: "화정 행신 삼송 원흥 지축 향동" },
+      { name: "화성·동탄", admin: "경기도 화성시", lat: 37.1995, lon: 127.0987, alias: "동탄 향남 병점 봉담 남양" },
+      { name: "부천", admin: "경기도", lat: 37.5034, lon: 126.7660, alias: "원미구 소사구 오정구 중동 상동 역곡" },
+      { name: "안산", admin: "경기도", lat: 37.3219, lon: 126.8309, alias: "단원구 상록구 고잔 중앙 본오" },
+      { name: "안양", admin: "경기도", lat: 37.3943, lon: 126.9568, alias: "동안구 만안구 평촌 범계 인덕원" },
+      { name: "남양주", admin: "경기도", lat: 37.6360, lon: 127.2165, alias: "다산 별내 평내 호평 진접 화도" },
+      { name: "평택", admin: "경기도", lat: 36.9921, lon: 127.1129, alias: "고덕 송탄 소사벌 안중" },
+      { name: "김포", admin: "경기도", lat: 37.6152, lon: 126.7156, alias: "한강신도시 구래 운양 장기 사우 풍무" },
+      { name: "파주", admin: "경기도", lat: 37.7599, lon: 126.7802, alias: "운정 금촌 문산 교하" },
+      { name: "의정부", admin: "경기도", lat: 37.7381, lon: 127.0337, alias: "민락 회룡 호원 신곡 금오" },
+      { name: "하남", admin: "경기도", lat: 37.5393, lon: 127.2149, alias: "미사 위례 감일 덕풍 신장" },
+      { name: "광명", admin: "경기도", lat: 37.4786, lon: 126.8644, alias: "철산 하안 일직 소하" },
+      { name: "시흥", admin: "경기도", lat: 37.3800, lon: 126.8030, alias: "배곧 정왕 은계 목감 장현" },
+      { name: "구리", admin: "경기도", lat: 37.5943, lon: 127.1296, alias: "갈매 인창 수택 토평" },
+      { name: "군포", admin: "경기도", lat: 37.3617, lon: 126.9352, alias: "산본 금정 당정" },
+      { name: "오산", admin: "경기도", lat: 37.1498, lon: 127.0772, alias: "세교 원동 운암" },
+      { name: "과천", admin: "경기도", lat: 37.4292, lon: 126.9876, alias: "별양 중앙 원문 갈현" },
+      { name: "의왕", admin: "경기도", lat: 37.3449, lon: 126.9683, alias: "백운 포일 내손 오전" },
+      { name: "이천", admin: "경기도", lat: 37.2720, lon: 127.4348, alias: "하이닉스 부발 증포" },
+      { name: "광주시(경기)", admin: "경기도", lat: 37.4292, lon: 127.2550, alias: "경기광주 태전 오포 곤지암 초월" },
+      { name: "양평", admin: "경기도", lat: 37.4917, lon: 127.4876, alias: "두물머리 용문" },
+      { name: "가평", admin: "경기도", lat: 37.8315, lon: 127.5096, alias: "청평 남이섬 설악" },
+      { name: "포천", admin: "경기도", lat: 37.8949, lon: 127.2002, alias: "산정호수 소흘" },
+      { name: "양주", admin: "경기도", lat: 37.7853, lon: 127.0458, alias: "옥정 회천 고읍" },
+      // 강원특별자치도
+      { name: "강릉", admin: "강원특별자치도", lat: 37.7519, lon: 128.8761, alias: "경포대 정동진 주문진 교동 포남" },
+      { name: "춘천", admin: "강원특별자치도", lat: 37.8813, lon: 127.7298, alias: "소양강 퇴계 석사" },
+      { name: "원주", admin: "강원특별자치도", lat: 37.3422, lon: 127.9202, alias: "혁신도시 무실 단구 반곡" },
+      { name: "속초", admin: "강원특별자치도", lat: 38.2070, lon: 128.5918, alias: "설악산 조양 교동" },
+      { name: "양양", admin: "강원특별자치도", lat: 38.0754, lon: 128.6190, alias: "서피비치 낙산 하조대" },
+      { name: "평창", admin: "강원특별자치도", lat: 37.3705, lon: 128.3900, alias: "대관령 알펜시아 용평 봉평" },
+      { name: "동해", admin: "강원특별자치도", lat: 37.5247, lon: 129.1143, alias: "묵호 망상 천곡" },
+      { name: "삼척", admin: "강원특별자치도", lat: 37.4499, lon: 129.1653, alias: "장호항" },
+      { name: "태백", admin: "강원특별자치도", lat: 37.1641, lon: 128.9856, alias: "태백산" },
+      { name: "홍천", admin: "강원특별자치도", lat: 37.6970, lon: 127.8887, alias: "비발디파크" },
+      // 충청도
+      { name: "청주", admin: "충청북도", lat: 36.6424, lon: 127.4890, alias: "흥덕구 서원구 상당구 청원구 오창 오송 복대" },
+      { name: "충주", admin: "충청북도", lat: 36.9910, lon: 127.9259, alias: "수안보 연수" },
+      { name: "제천", admin: "충청북도", lat: 37.1326, lon: 128.1909, alias: "청풍" },
+      { name: "천안", admin: "충청남도", lat: 36.8151, lon: 127.1139, alias: "서북구 동남구 불당 신부 쌍용 두정" },
+      { name: "아산", admin: "충청남도", lat: 36.7898, lon: 127.0019, alias: "탕정 배방 온양" },
+      { name: "서산", admin: "충청남도", lat: 36.7845, lon: 126.4503, alias: "대산" },
+      { name: "태안", admin: "충청남도", lat: 36.7456, lon: 126.2981, alias: "안면도 만리포" },
+      { name: "당진", admin: "충청남도", lat: 36.8895, lon: 126.6458, alias: "왜목마을 송악" },
+      { name: "보령", admin: "충청남도", lat: 36.3335, lon: 126.6128, alias: "대천" },
+      { name: "공주", admin: "충청남도", lat: 36.4465, lon: 127.1190, alias: "계룡산" },
+      // 전라도
+      { name: "전주", admin: "전북특별자치도", lat: 35.8242, lon: 127.1480, alias: "완산구 덕진구 한옥마을 효자 송천 에코시티" },
+      { name: "군산", admin: "전북특별자치도", lat: 35.9677, lon: 126.7366, alias: "새만금 선유도 수송" },
+      { name: "익산", admin: "전북특별자치도", lat: 35.9483, lon: 126.9576, alias: "영등 모현" },
+      { name: "남원", admin: "전북특별자치도", lat: 35.4164, lon: 127.3905, alias: "지리산" },
+      { name: "여수", admin: "전라남도", lat: 34.7604, lon: 127.6622, alias: "돌산 오동도 웅천" },
+      { name: "순천", admin: "전라남도", lat: 34.9507, lon: 127.4872, alias: "순천만 신대 조례" },
+      { name: "목포", admin: "전라남도", lat: 34.8118, lon: 126.3922, alias: "유달산 남악" },
+      { name: "광양", admin: "전라남도", lat: 34.9407, lon: 127.6959, alias: "중마" },
+      { name: "완도", admin: "전라남도", lat: 34.3111, lon: 126.7550, alias: "청산도" },
+      // 경상도
+      { name: "창원", admin: "경상남도", lat: 35.2280, lon: 128.6811, alias: "의창구 성산구 마산합포구 마산회원구 진해구 상남" },
+      { name: "김해", admin: "경상남도", lat: 35.2285, lon: 128.8894, alias: "장유 율하 내외" },
+      { name: "진주", admin: "경상남도", lat: 35.1800, lon: 128.1076, alias: "충무공 평거 초전" },
+      { name: "양산", admin: "경상남도", lat: 35.3350, lon: 129.0372, alias: "물금 증산" },
+      { name: "거제", admin: "경상남도", lat: 34.8806, lon: 128.6211, alias: "고현 옥포 아주" },
+      { name: "통영", admin: "경상남도", lat: 34.8544, lon: 128.4332, alias: "한산도 무전" },
+      { name: "남해", admin: "경상남도", lat: 34.8377, lon: 127.8924, alias: "독일마을" },
+      { name: "포항", admin: "경상북도", lat: 36.0190, lon: 129.3435, alias: "남구 북구 호미곶 영일대 양덕 효자" },
+      { name: "경주", admin: "경상북도", lat: 35.8562, lon: 129.2247, alias: "보문 불국사 황리단길" },
+      { name: "구미", admin: "경상북도", lat: 36.1195, lon: 128.3446, alias: "옥계 인동 산동" },
+      { name: "안동", admin: "경상북도", lat: 36.5684, lon: 128.7294, alias: "하회마을 옥동" },
+      { name: "경산", admin: "경상북도", lat: 35.8251, lon: 128.7415, alias: "중산 하양" },
+      { name: "울릉도", admin: "경상북도 울릉군", lat: 37.4844, lon: 130.9057, alias: "독도" },
+      // 제주특별자치도
+      { name: "제주", admin: "제주특별자치도", lat: 33.4996, lon: 126.5312, alias: "jeju 제주시 노형 연동 애월 조천 함덕 구좌 한림" },
+      { name: "서귀포", admin: "제주특별자치도", lat: 33.2541, lon: 126.5601, alias: "중문 성산 표선 안덕 대정 남원" }
+    ];
+
+    const DEFAULT_FAVS = ["서울", "부산", "인천", "대구", "대전", "광주", "제주", "강릉"];
+
+    // =========================================================================
+    // 2. EMBEDDED LIVE SNAPSHOT FALLBACK (Real WeatherNext 3 data, 2026-12-29)
+    //    Used ONLY if outbound fetch() is blocked by sandbox CSP or offline.
+    // =========================================================================
+    const FALLBACK_SNAPSHOT = {"서울":{"t0":"2026-12-29T00:00","n":192,"T":[-2.4,-3.1,-3.7,-4.1,-4.7,-5.1,-5.5,-5.8,-5.6,-4.3,-2.9,-0.8,0.8,1.8,2.4,2.5,2.3,1.5,0.3,-0.9,-1.9,-2.7,-2.8,-3.2,-3.4,-3.6,-3.8,-4.0,-4.6,-4.6,-4.6,-4.5,-4.2,-2.9,-1.4,1.0,2.7,3.8,4.3,4.5,4.2,3.3,2.2,1.4,0.7,0.2,0.2,-0.3,-0.7,-1.1,-1.5,-1.9,-2.6,-2.7,-2.6,-2.5,-2.1,-1.1,-0.3,1.3,2.4,2.7,2.6,2.0,1.1,0.2,-1.0,-2.3,-3.7,-4.9,-5.8,-7.0,-8.0,-8.9,-9.7,-10.4,-10.8,-11.3,-11.7,-12.1,-12.3,-11.9,-10.3,-9.0,-7.8,-6.7,-6.1,-5.9,-6.1,-6.4,-6.8,-7.1,-7.4,-7.6,-8.1,-8.1,-8.1,-8.2,-8.4,-8.7,-9.1,-9.4,-9.6,-9.8,-9.5,-8.5,-6.8,-5.3,-4.0,-3.2,-2.7,-2.5,-2.6,-3.2,-4.1,-4.9,-5.7,-6.3,-7.0,-7.5,-8.0,-8.5,-9.1,-9.7,-10.8,-11.2,-11.5,-11.7,-11.4,-10.1,-7.8,-5.7,-3.9,-2.4,-1.4,-0.8,-1.0,-1.2,-1.5,-1.7,-1.8,-1.9,-1.9,-1.8,-1.8,-1.8,-2.1,-2.5,-2.3,-2.6,-3.0,-3.4,-3.6,-2.9,-1.4,0.3,1.6,2.4,2.9,2.9,2.6,1.6,0.4,-0.8,-1.6,-2.2,-2.7,-3.1,-3.6,-4.1,-4.7,-5.2,-5.9,-6.3,-6.7,-7.1,-7.1,-6.1,-4.4,-2.8,-1.5,-0.6,0.1,0.4,0.1,-0.8,-2.0,-3.0,-3.9,-4.4,-4.8,-5.0],"T10":[-3.6,-4.3,-4.9,-5.5,-6.2,-6.7,-7.1,-7.4,-7.1,-5.9,-4.5,-2.2,-0.4,0.7,1.2,1.2,0.9,0.0,-1.2,-2.6,-3.7,-4.4,-4.6,-5.3,-5.6,-5.9,-6.1,-6.3,-6.9,-6.9,-6.7,-6.6,-6.2,-5.0,-3.2,-0.6,1.1,2.2,2.8,3.1,2.7,2.1,1.0,-0.2,-0.8,-1.5,-1.6,-2.1,-2.4,-3.0,-3.2,-3.7,-4.5,-4.6,-4.8,-4.8,-4.4,-3.1,-2.2,-0.3,0.6,0.9,1.0,0.6,-0.4,-1.3,-2.3,-3.9,-5.2,-6.2,-7.5,-8.5,-9.3,-10.2,-10.9,-11.6,-11.8,-12.4,-12.9,-13.4,-13.6,-13.2,-11.7,-10.5,-9.2,-8.3,-7.4,-7.1,-7.3,-7.5,-7.9,-8.3,-8.8,-9.3,-9.5,-9.4,-9.8,-10.1,-10.4,-10.6,-10.8,-11.3,-11.5,-12.0,-11.8,-10.5,-8.6,-6.9,-5.7,-4.9,-4.5,-4.1,-4.0,-4.8,-5.5,-6.5,-7.7,-8.4,-9.3,-9.7,-10.2,-10.7,-11.4,-12.1,-14.1,-14.5,-14.8,-15.0,-14.6,-12.8,-9.7,-7.8,-6.3,-4.8,-3.8,-3.1,-3.6,-3.7,-3.8,-3.6,-3.8,-4.0,-4.0,-4.0,-3.9,-4.1,-4.1,-4.7,-4.5,-5.1,-6.2,-6.8,-7.0,-6.1,-4.2,-2.2,-0.9,-0.2,0.3,0.4,0.2,-0.6,-1.7,-2.5,-3.5,-4.3,-5.3,-6.0,-6.6,-7.1,-7.8,-8.7,-9.1,-9.7,-10.1,-10.5,-10.4,-9.1,-7.0,-5.1,-3.5,-2.4,-1.8,-1.5,-1.8,-2.7,-3.9,-5.1,-6.2,-6.9,-7.3,-7.5],"T90":[-1.3,-1.9,-2.4,-2.9,-3.7,-4.0,-4.4,-4.7,-4.5,-3.2,-1.5,0.5,1.9,3.0,3.6,4.0,3.8,2.9,1.9,0.9,0.2,-0.6,-1.2,-1.5,-1.6,-1.7,-1.8,-1.8,-2.6,-2.6,-2.6,-2.5,-2.3,-1.4,0.0,2.3,4.2,5.2,5.8,6.1,5.8,4.9,3.7,2.6,1.8,1.6,1.8,1.4,1.2,0.9,0.4,0.0,-0.8,-0.8,-0.6,-0.5,-0.2,0.5,1.7,3.2,4.3,4.6,4.3,3.6,2.7,1.7,0.8,-0.5,-1.8,-3.2,-4.3,-5.8,-6.8,-7.6,-8.4,-9.1,-9.5,-10.2,-10.7,-11.1,-11.2,-10.6,-9.1,-8.0,-6.4,-5.4,-4.6,-4.5,-4.6,-4.9,-5.6,-5.8,-6.1,-6.1,-6.5,-6.2,-6.0,-6.1,-6.4,-6.7,-7.2,-7.4,-7.9,-7.9,-7.7,-6.9,-5.1,-3.6,-2.3,-1.5,-1.0,-0.9,-0.9,-1.5,-2.7,-3.4,-4.2,-4.7,-5.1,-5.5,-6.0,-6.5,-7.1,-7.6,-8.2,-8.6,-9.0,-8.8,-8.5,-7.3,-5.3,-3.4,-1.6,0.2,1.5,2.2,2.0,1.6,1.4,1.0,0.7,0.5,0.1,0.2,0.5,0.2,-0.2,-0.5,-0.1,0.1,-0.2,-0.5,-0.7,-0.1,1.2,3.0,4.5,5.3,5.8,5.8,5.1,4.0,2.6,1.5,0.8,0.0,0.3,0.3,0.0,-0.4,-0.7,-1.5,-2.8,-3.1,-3.4,-4.0,-3.9,-3.3,-2.3,-0.7,0.5,1.6,2.3,2.6,2.2,1.4,0.0,-1.1,-1.7,-2.0,-2.6,-2.7],"Td":[-8.9,-9.5,-9.9,-10.2,-9.8,-10.1,-10.4,-10.6,-10.5,-10.1,-10.2,-10.1,-10.0,-9.7,-9.1,-8.3,-7.6,-7.1,-6.8,-6.7,-6.6,-6.7,-6.4,-6.5,-6.5,-6.5,-6.5,-6.5,-6.9,-6.9,-6.9,-6.8,-6.5,-5.7,-5.0,-4.2,-3.8,-3.9,-4.1,-4.0,-4.0,-3.9,-3.8,-3.7,-3.7,-3.7,-3.9,-4.0,-4.2,-4.4,-4.4,-4.5,-5.1,-5.2,-5.1,-5.0,-4.7,-4.1,-4.1,-3.4,-2.9,-2.4,-2.1,-1.8,-2.1,-2.9,-4.8,-7.3,-10.0,-12.3,-12.8,-14.5,-15.8,-16.8,-17.6,-18.3,-19.1,-19.6,-20.0,-20.2,-20.3,-20.2,-19.4,-19.2,-18.8,-18.1,-17.3,-16.5,-15.7,-15.1,-14.7,-14.2,-13.8,-13.4,-12.7,-12.4,-12.2,-12.0,-12.0,-12.1,-12.7,-12.9,-13.2,-13.3,-13.1,-12.5,-12.1,-11.6,-11.3,-11.2,-11.2,-11.3,-12.4,-12.9,-13.5,-14.0,-14.3,-14.5,-14.4,-14.7,-15.0,-15.2,-15.4,-15.6,-16.1,-16.1,-16.2,-16.1,-15.9,-15.2,-14.7,-14.2,-13.5,-12.6,-11.5,-10.3,-9.2,-8.4,-7.8,-7.2,-6.7,-6.3,-5.4,-5.0,-4.6,-4.4,-4.4,-4.6,-4.8,-5.0,-5.4,-5.7,-5.8,-5.5,-5.3,-5.4,-5.9,-6.7,-7.2,-7.4,-7.6,-7.7,-7.7,-7.7,-7.7,-7.8,-8.4,-8.7,-9.0,-9.4,-9.7,-10.2,-10.8,-11.2,-11.7,-12.0,-12.2,-12.0,-11.8,-12.2,-12.7,-13.1,-13.2,-12.9,-12.9,-12.6,-12.2,-11.8,-11.4,-11.0,-10.7,-10.5],"pm":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.3,0.3,0.3,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p50":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.3,0.3,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p75":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.4,0.4,0.3,0.2,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"cc":[2,1,1,1,0,0,0,0,0,1,1,1,2,10,29,43,36,24,14,8,4,2,1,1,1,3,6,11,16,16,13,10,12,26,57,78,88,92,92,91,91,94,96,97,93,80,49,32,28,29,37,53,65,71,73,75,80,88,89,93,97,99,100,100,100,98,91,66,30,12,5,3,2,2,1,1,1,0,0,0,0,0,1,1,1,1,8,30,52,60,63,61,61,62,65,68,65,53,38,27,20,18,18,20,28,43,48,51,50,51,57,65,58,51,41,28,14,9,7,5,3,2,1,0,0,0,0,1,2,5,14,27,38,44,55,67,72,74,71,66,68,72,74,71,67,64,61,55,41,33,29,25,21,20,21,28,31,34,38,42,41,40,36,32,27,24,23,20,16,16,15,12,9,6,4,3,3,3,5,5,6,9,14,20,21,22,25,27,28,30,33,35],"cl":[2,1,1,1,0,0,0,0,0,1,1,1,4,17,39,59,50,39,25,17,9,5,2,2,2,3,6,10,14,16,16,13,10,11,9,9,12,13,11,11,5,2,1,1,0,0,0,0,0,0,0,0,0,0,2,4,8,17,28,46,70,85,94,91,78,51,24,8,2,2,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,7,29,47,55,58,63,70,71,69,66,61,51,36,26,13,9,8,11,21,38,40,42,51,58,62,57,36,23,14,6,1,2,1,1,1,1,1,0,0,0,0,1,3,8,10,15,20,26,36,48,48,49,46,42,38,42,36,33,35,36,32,27,22,21,17,16,15,15,8,7,10,13,15,18,19,19,19,18,16,13,12,12,12,11,11,9,6,4,2,3,3,3,3,3,4,5,7,12,12,12,12,12,13,16,18,20],"cm":[0,0,0,0,0,0,0,0,0,0,0,0,0,1,3,7,6,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,14,31,48,61,68,71,70,63,43,24,13,12,13,15,17,25,32,37,47,62,67,75,83,89,91,95,96,91,73,40,11,4,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,12,16,26,38,44,47,44,38,29,25,23,18,16,17,19,25,38,36,33,29,23,16,17,13,8,5,2,1,1,2,1,0,0,0,0,0,0,0,0,2,6,8,12,18,25,35,43,56,58,58,58,62,70,68,63,65,63,58,50,41,33,28,20,16,15,16,20,22,23,26,27,28,25,24,22,22,19,16,13,9,7,7,6,6,4,4,4,3,3,4,5,6,6,7,10,13,12,12,11,11,12,10,13],"ch":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,2,5,15,38,63,74,79,83,87,90,93,94,89,72,47,20,7,5,10,26,46,58,67,72,75,82,87,86,81,80,76,83,85,78,63,28,8,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,2,2,2,2,2,2,2,3,3,4,3,3,3,5,5,4,5,5,4,4,4,4,4,4,5,7,10,14,17,16,17,19,20,23,23,23],"ws":[6.1,6.8,7.2,6.5,5.8,5.4,4.7,4.3,3.6,2.9,1.8,3.2,7.2,11.5,14.8,13.3,10.1,7.9,6.8,6.1,5.8,5.4,5.0,5.0,4.7,4.7,5.0,6.1,6.8,7.2,7.6,7.6,7.6,7.6,6.8,5.8,4.7,3.6,2.9,2.9,2.9,3.6,4.0,4.3,4.7,5.8,6.1,6.5,6.1,6.5,6.5,6.8,6.5,6.1,5.8,5.4,5.0,4.7,3.6,2.5,4.0,7.2,9.0,9.0,10.8,14.0,18.0,20.9,22.0,22.3,23.4,23.4,23.8,24.1,23.8,23.4,23.0,22.3,21.6,20.5,19.4,17.6,18.0,18.4,18.7,19.1,19.1,18.4,17.3,15.1,12.2,9.7,7.9,6.5,5.8,5.0,4.7,4.7,5.0,5.4,5.0,4.3,4.0,3.6,4.0,3.6,4.7,6.8,10.4,14.0,16.9,17.3,17.6,16.9,16.2,16.2,15.1,13.0,12.2,11.5,11.2,11.2,10.1,8.6,7.9,6.8,5.8,5.0,4.7,4.3,4.3,4.7,5.0,5.8,7.2,7.9,7.6,7.6,8.6,9.4,9.7,9.7,9.7,9.7,9.0,8.6,8.3,7.9,7.6,6.5,5.8,5.4,5.0,4.7,5.0,5.8,7.2,9.0,10.4,10.4,9.4,8.6,8.3,7.9,8.3,7.9,8.3,8.3,8.6,8.6,8.3,7.9,8.3,7.9,7.9,7.6,7.2,6.5,7.6,8.3,9.7,11.2,11.5,11.2,9.7,8.3,7.2,6.8,6.1,6.1,6.1,6.1],"wd":[327,328,332,341,330,348,5,22,27,22,90,291,291,288,287,281,270,251,232,215,197,175,165,158,151,142,125,115,108,105,99,96,99,101,106,113,131,153,180,180,360,90,101,99,90,82,83,79,76,73,69,66,62,65,70,78,81,90,106,135,270,279,282,287,292,296,300,301,302,300,304,306,306,307,308,308,310,310,311,311,310,308,307,305,302,298,295,290,290,293,297,299,299,307,312,311,306,311,315,321,325,319,323,270,243,225,278,292,292,290,291,292,296,298,302,304,306,306,308,307,308,307,306,299,299,301,304,308,310,333,315,270,252,229,219,208,191,173,161,157,156,151,159,163,171,180,191,225,304,329,346,354,360,11,333,300,286,281,282,282,286,290,299,309,317,317,319,317,319,321,325,323,321,323,325,326,324,323,324,321,315,310,305,300,299,290,287,291,297,315,326,344],"pr":[1026,1027,1027,1027,1028,1028,1028,1028,1029,1030,1030,1030,1030,1029,1029,1028,1028,1028,1029,1029,1030,1030,1030,1030,1030,1030,1030,1030,1029,1028,1028,1028,1028,1028,1028,1027,1026,1025,1024,1024,1023,1023,1023,1023,1023,1023,1022,1022,1021,1021,1020,1020,1019,1018,1018,1017,1017,1017,1016,1016,1015,1014,1013,1013,1013,1013,1014,1014,1015,1016,1016,1017,1018,1019,1020,1020,1021,1022,1022,1023,1024,1025,1026,1026,1025,1025,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1024,1023,1022,1022,1022,1023,1024,1024,1025,1026,1026,1026,1026,1027,1027,1027,1027,1027,1027,1027,1028,1028,1028,1028,1027,1026,1025,1025,1024,1024,1024,1024,1024,1024,1024,1024,1023,1023,1023,1023,1023,1023,1024,1024,1024,1025,1025,1025,1025,1024,1024,1024,1024,1025,1025,1026,1026,1027,1027,1028,1028,1028,1029,1029,1029,1029,1030,1030,1031,1031,1032,1032,1031,1030,1030,1030,1029,1030,1030,1030,1030,1030,1030,1031],"sr":[0,0,0,0,0,0,0,0,1,73,224,358,445,479,445,341,206,76,3,0,0,0,0,0,0,0,0,0,0,0,0,0,1,68,204,325,394,406,369,286,171,59,3,0,0,0,0,0,0,0,0,0,0,0,0,0,2,53,131,192,207,176,120,70,47,21,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,76,231,372,465,502,478,385,231,79,3,0,0,0,0,0,0,0,0,0,0,0,0,0,1,67,183,297,369,399,380,299,187,76,4,0,0,0,0,0,0,0,0,0,0,0,0,0,1,72,219,346,413,423,384,297,174,66,3,0,0,0,0,0,0,0,0,0,0,0,0,0,1,66,207,335,409,430,406,331,208,82,5,0,0,0,0,0,0,0,0,0,0,0,0,0,1,73,226,365,459,496,470,384,252,101,6,0,0,0,0,0]},"제주":{"t0":"2026-12-29T00:00","n":192,"T":[8.5,8.3,8.1,7.8,7.2,6.9,6.6,6.4,6.4,6.9,7.9,8.4,8.6,8.7,8.7,8.6,8.2,7.6,6.9,6.1,5.4,4.8,4.2,4.1,3.9,3.7,3.4,3.1,2.5,2.4,2.3,2.3,2.8,4.4,7.0,8.8,9.8,10.2,10.4,10.3,10.9,10.4,9.9,9.6,9.5,9.5,9.1,9.3,9.4,9.5,9.6,9.7,9.9,10.0,10.1,10.1,10.1,10.1,10.5,10.5,10.3,9.9,9.5,9.0,8.5,8.2,7.9,7.7,7.5,7.2,6.4,5.7,5.0,4.3,3.6,3.0,2.6,2.2,1.7,1.3,1.0,0.9,1.3,1.5,1.5,1.6,1.7,1.8,2.3,2.2,2.2,2.3,2.4,2.7,3.4,3.5,3.6,3.7,3.8,3.8,4.1,4.2,4.2,4.2,4.3,4.5,5.5,5.8,6.0,6.1,6.2,6.2,6.3,6.1,5.9,5.8,5.7,5.7,5.5,5.3,5.0,4.8,4.6,4.3,4.2,4.1,4.0,3.9,3.8,3.9,4.7,5.2,5.5,5.7,5.8,5.8,5.8,5.5,5.2,4.9,4.8,4.8,4.7,4.8,5.0,5.2,5.4,5.5,6.0,6.1,6.3,6.4,6.7,7.4,8.4,9.3,9.8,9.9,9.9,9.8,9.3,8.8,8.3,7.8,7.5,7.2,7.1,7.0,6.9,6.8,6.5,6.1,5.6,5.6,5.5,5.4,5.3,5.6,6.0,6.5,6.6,6.6,6.4,6.2,5.8,5.3,4.9,4.4,4.1,3.8,4.0,3.9],"T10":[7.4,7.2,6.9,6.5,6.1,5.8,5.5,5.3,5.5,6.0,6.7,7.4,7.6,7.7,7.6,7.4,7.0,6.4,5.6,4.8,4.0,3.1,2.2,2.2,2.2,2.0,1.8,1.7,0.4,0.2,-0.1,-0.2,0.4,2.3,5.2,6.9,7.9,8.5,8.9,8.6,9.1,8.6,8.2,8.1,8.0,8.2,7.5,7.6,7.8,8.0,8.2,8.4,8.2,8.2,8.4,8.5,8.8,9.0,9.2,9.1,9.1,8.7,8.2,7.8,7.2,7.0,6.7,6.3,6.2,5.7,4.8,4.2,3.5,2.9,2.3,1.6,1.5,1.0,0.6,0.2,-0.1,-0.3,0.2,0.3,0.4,0.4,0.4,0.6,1.0,1.0,1.2,1.2,1.3,1.5,2.1,2.2,2.3,2.5,2.5,2.5,2.8,2.8,2.9,3.0,3.2,3.4,4.1,4.3,4.5,4.7,4.7,4.8,5.2,5.1,5.1,4.9,4.6,4.5,3.9,3.6,3.4,3.2,3.0,2.7,2.8,2.6,2.5,2.3,2.2,2.3,3.0,3.2,3.6,3.7,3.9,4.1,4.0,3.7,3.5,3.3,3.0,2.8,2.3,2.5,2.5,2.6,2.6,2.8,3.8,3.9,4.2,4.2,4.6,5.6,6.8,7.6,7.9,8.1,8.2,8.1,7.8,7.4,7.1,6.5,5.8,5.2,5.1,5.1,4.9,4.8,4.3,3.6,2.4,2.9,2.9,3.0,3.3,3.7,4.3,4.6,4.6,4.6,4.5,4.3,3.4,3.1,2.6,2.3,2.1,1.8,1.9,1.9],"T90":[9.8,9.7,9.5,9.0,8.4,8.0,7.8,7.5,7.6,8.1,9.0,9.5,9.5,9.6,9.7,9.7,9.4,8.8,8.1,7.4,6.9,6.2,5.4,5.4,5.5,5.3,5.1,4.8,4.4,4.3,4.1,4.2,4.6,6.0,8.5,10.6,11.4,12.0,11.9,11.9,12.6,11.8,11.2,10.8,10.6,10.6,10.5,10.6,10.8,10.8,11.0,11.0,11.2,11.4,11.3,11.2,11.2,11.3,11.7,11.9,11.7,11.3,10.8,10.2,9.8,9.5,9.3,9.1,8.9,8.7,7.6,6.9,6.2,5.7,5.1,4.3,3.6,3.1,2.7,2.4,2.2,2.1,2.6,2.6,2.7,2.7,2.8,2.8,3.4,3.2,3.1,3.1,3.4,3.8,4.6,4.8,4.8,4.8,4.8,4.8,4.9,5.0,5.0,5.1,5.2,5.5,6.6,7.0,7.2,7.4,7.4,7.5,7.4,7.1,6.9,6.7,6.8,6.9,6.9,6.5,6.3,6.2,6.0,5.8,5.5,5.6,5.5,5.4,5.4,5.7,6.5,7.1,7.5,7.7,8.1,8.1,8.2,7.6,7.1,6.8,6.6,6.8,7.1,7.3,7.5,7.7,7.7,7.6,8.3,8.5,8.5,8.6,8.9,9.2,10.1,11.0,11.5,11.8,11.8,11.6,10.9,10.2,9.7,9.4,9.1,9.0,9.1,9.1,9.0,8.7,8.5,8.1,7.7,7.6,7.6,7.4,7.3,7.5,8.2,8.6,9.0,8.9,8.7,8.3,7.8,7.2,6.8,6.3,5.9,5.7,6.1,5.9],"Td":[1.7,1.7,1.7,1.6,-0.1,-0.2,-0.4,-0.5,-0.5,-0.1,-0.7,-0.6,-0.4,-0.3,-0.2,-0.2,-1.2,-1.3,-1.4,-1.5,-1.7,-1.8,-2.1,-2.3,-2.5,-2.6,-2.7,-2.8,-2.9,-3.0,-3.1,-3.0,-2.5,-1.5,0.4,1.2,1.6,1.9,2.1,2.5,3.6,4.0,4.4,4.8,5.2,5.5,5.9,6.1,6.4,6.6,6.8,6.9,7.2,7.4,7.5,7.7,7.8,7.9,8.0,8.1,8.0,7.6,7.1,6.4,4.8,4.1,3.7,3.4,3.3,3.1,2.2,1.3,0.4,-0.5,-1.3,-2.1,-3.8,-4.3,-4.8,-5.1,-5.3,-5.4,-5.2,-5.1,-5.0,-4.8,-4.6,-4.5,-4.6,-4.4,-4.3,-4.1,-3.9,-3.7,-3.8,-3.6,-3.4,-3.1,-2.9,-2.8,-3.2,-3.1,-2.9,-2.8,-2.5,-2.2,-2.4,-2.3,-2.1,-2.0,-2.0,-2.1,-2.7,-2.8,-2.8,-2.7,-2.7,-2.6,-2.5,-2.5,-2.6,-2.6,-2.6,-2.7,-3.5,-3.6,-3.6,-3.6,-3.6,-3.4,-2.7,-2.6,-2.4,-2.3,-2.2,-2.2,-1.9,-1.8,-1.8,-1.7,-1.6,-1.4,-1.6,-1.6,-1.6,-1.4,-1.3,-1.1,-0.9,-0.8,-0.8,-0.8,-0.5,-0.1,-0.1,0.1,0.2,0.2,0.2,0.1,0.2,0.2,0.3,0.3,0.2,0.2,-0.3,-0.3,-0.3,-0.3,-0.2,-0.3,-1.0,-1.1,-1.2,-1.3,-1.3,-1.2,-1.1,-1.2,-1.3,-1.5,-1.7,-2.0,-2.7,-2.9,-3.1,-3.3,-3.4,-3.6,-3.6,-3.7],"pm":[0,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.2,0.2,0.2,0.3,0.3,0.3,0.3,0.2,0.3,0.3,0.2,0.2,0.4,0.6,0.7,0.7,0.6,0.5,0.4,0.4,0.4,0.3,0.3,0.3,0.2,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0.1,0,0,0,0.1,0.1,0.1,0,0,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p50":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.2,0.2,0.6,0.6,0.5,0.4,0.4,0.4,0.3,0.3,0.2,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0.1,0,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"p75":[0,0.1,0.1,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.2,0.2,0.2,0.3,0.3,0.4,0.5,0.4,0.3,0.5,0.3,0.3,0.3,0.4,0.7,0.9,1.1,0.8,0.6,0.6,0.6,0.5,0.4,0.3,0.4,0.3,0.3,0.3,0.2,0.2,0.2,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.3,0.3,0.3,0.3,0.3,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.1,0.1,0.1,0,0.1,0.1,0,0,0.1,0,0,0,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0,0,0,0,0,0,0,0.1,0.1,0.1,0.1,0,0,0.1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"cc":[81,82,85,85,83,76,69,65,67,75,77,83,82,77,72,69,52,37,25,18,14,10,7,7,11,24,49,68,77,81,80,76,72,70,74,78,80,80,82,90,94,96,97,98,99,98,99,98,98,97,97,97,98,98,98,97,98,98,98,98,99,99,99,99,98,95,95,95,96,99,99,99,99,99,99,99,97,94,90,86,83,84,90,94,97,98,99,99,99,99,100,100,99,99,100,100,99,99,98,97,98,99,99,99,98,95,96,97,96,94,95,96,96,94,94,93,89,82,77,73,72,72,73,75,79,84,89,92,93,92,95,96,96,95,95,95,94,93,91,90,87,82,80,79,77,75,76,79,82,82,79,79,81,80,80,82,82,84,84,80,78,76,76,76,75,74,78,77,81,84,85,86,89,88,85,86,89,87,92,92,91,92,91,91,91,93,94,93,93,93,92,90],"cl":[80,81,85,84,81,75,68,66,69,69,69,70,69,65,61,55,48,38,28,22,17,12,8,8,8,9,9,10,7,5,4,4,4,5,5,8,11,15,18,19,18,16,17,20,25,32,37,48,59,67,71,72,71,70,71,75,81,84,84,84,85,87,89,87,78,70,70,76,87,93,95,96,96,97,96,92,90,85,78,77,76,77,88,94,97,98,98,98,98,99,99,98,98,98,97,97,97,97,97,97,98,98,98,97,95,92,93,94,94,93,90,88,86,87,86,77,65,57,60,62,68,70,70,72,79,85,89,91,92,90,90,92,93,93,92,92,89,87,84,84,82,78,71,68,65,64,66,66,67,65,64,64,63,59,59,60,62,62,58,52,49,48,48,49,49,44,43,45,45,47,48,45,43,46,51,55,55,53,50,50,49,48,46,42,45,44,40,37,35,32,32,32],"cm":[11,7,5,4,3,1,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,6,22,60,85,96,97,98,98,98,99,99,99,99,99,99,99,98,97,97,97,98,99,98,98,99,99,98,97,92,85,81,81,77,71,67,60,51,45,45,61,63,64,64,63,63,63,65,66,67,68,66,64,67,65,60,57,53,48,51,46,40,37,39,42,51,57,60,63,62,60,66,65,59,52,46,48,50,51,53,56,56,53,49,43,39,38,37,34,39,41,43,46,45,42,46,48,46,46,45,43,51,53,52,50,48,48,48,49,47,46,48,54,53,50,47,47,50,50,55,57,57,56,53,55,54,54,50,46,42,43,41,42,43,42,42,38,35,34,35,34,32,30,25,21,22,25,29,31,30,33,35,39,45,50,51,52],"ch":[11,3,1,2,3,4,2,0,2,19,40,38,21,5,0,0,0,0,0,0,1,2,3,6,13,27,40,49,61,74,78,83,85,90,94,93,90,82,63,40,20,11,7,8,11,15,18,18,16,13,9,7,7,3,1,1,1,0,1,1,0,0,0,0,2,3,11,10,3,1,0,0,0,0,0,1,1,0,0,0,0,0,0,1,3,8,11,18,24,30,32,39,49,53,56,54,52,52,48,39,35,25,14,4,1,1,1,2,3,5,9,18,27,34,38,42,39,38,34,26,18,13,9,6,5,2,0,0,0,1,1,2,3,4,5,8,12,14,14,13,8,6,7,8,9,14,17,17,13,11,15,19,22,28,35,35,36,38,42,45,44,45,50,50,56,59,63,62,60,60,62,63,66,64,61,59,59,57,58,61,66,69,74,77,82,84,85,85,84,81,78,78],"ws":[16.6,15.8,15.5,14.4,15.1,14.0,13.3,13.7,14.4,15.1,15.1,16.6,16.6,16.2,15.5,15.8,14.0,11.9,9.7,8.3,7.9,7.6,8.3,9.0,9.4,9.0,8.6,7.9,7.2,7.2,7.2,7.6,7.9,7.9,7.2,6.8,6.5,6.1,6.1,6.1,5.4,5.8,6.1,6.8,7.6,8.3,8.6,9.0,9.0,9.4,9.0,9.0,8.3,7.9,7.6,7.6,7.9,7.9,7.6,7.9,8.6,8.6,9.4,10.1,11.9,13.7,15.8,17.6,20.2,22.7,27.4,28.8,29.9,31.3,32.4,33.5,34.6,34.2,33.5,32.4,31.3,29.5,29.5,29.2,28.4,27.7,27.4,26.3,25.9,24.8,23.8,22.7,22.0,21.2,21.6,21.2,21.2,21.2,21.6,21.6,22.0,22.0,21.6,20.9,20.5,20.2,20.9,22.3,23.0,23.8,24.1,24.1,24.1,23.8,23.4,23.4,23.0,23.0,23.0,22.7,21.6,20.9,20.5,20.2,20.5,19.8,19.1,17.6,16.2,14.8,15.1,14.8,14.0,13.7,13.7,13.0,11.9,10.8,9.4,8.6,8.3,8.3,9.0,9.7,10.8,11.9,12.2,12.2,13.0,13.3,12.6,12.2,11.9,12.2,13.7,15.1,16.2,16.9,17.3,16.6,15.1,13.7,12.6,11.5,10.8,10.4,10.4,10.1,10.1,10.1,10.1,10.1,11.2,11.9,12.2,12.2,12.6,12.2,13.0,13.0,13.0,13.0,13.0,13.0,12.2,11.5,10.8,10.4,10.1,9.7,9.4,9.4],"wd":[304,314,322,324,329,330,328,327,324,321,323,326,328,331,330,331,334,338,344,352,3,13,23,30,34,40,49,55,63,77,87,99,108,113,117,124,128,126,108,90,99,96,99,106,109,110,115,117,115,115,115,113,112,108,102,96,87,84,71,51,37,25,5,348,342,338,334,332,331,329,330,327,322,318,316,315,317,319,323,325,327,328,328,327,325,323,321,319,318,317,314,312,310,307,305,304,303,303,304,305,305,306,306,304,302,299,297,296,295,295,296,297,299,300,302,302,303,307,311,316,319,321,319,316,317,317,317,318,320,318,316,313,309,305,301,299,299,297,293,285,276,267,261,257,256,257,258,259,259,263,266,268,270,270,279,278,277,278,280,283,286,288,290,294,298,301,304,305,308,313,320,322,328,333,340,342,345,346,353,355,355,353,351,350,351,352,354,358,360,360,2,5],"pr":[1025,1025,1026,1026,1026,1026,1026,1027,1028,1028,1029,1029,1029,1028,1028,1028,1028,1029,1029,1029,1029,1029,1029,1029,1029,1029,1029,1028,1028,1027,1027,1026,1026,1026,1026,1025,1024,1023,1022,1021,1021,1021,1021,1021,1020,1020,1020,1019,1018,1018,1017,1016,1015,1015,1014,1014,1014,1014,1014,1014,1013,1012,1012,1012,1012,1012,1013,1014,1015,1015,1016,1017,1018,1019,1019,1020,1020,1021,1022,1022,1023,1024,1025,1025,1025,1024,1024,1024,1024,1025,1025,1025,1025,1025,1025,1025,1025,1025,1025,1025,1024,1024,1024,1024,1025,1025,1025,1025,1025,1024,1024,1023,1023,1024,1024,1024,1025,1025,1026,1026,1026,1026,1026,1026,1026,1026,1026,1026,1027,1027,1028,1028,1027,1027,1026,1026,1026,1026,1026,1026,1026,1027,1027,1027,1026,1026,1026,1026,1025,1025,1025,1025,1025,1026,1026,1026,1026,1025,1025,1025,1025,1025,1026,1026,1027,1027,1027,1028,1028,1028,1028,1028,1028,1028,1028,1028,1029,1030,1030,1030,1030,1029,1029,1028,1028,1029,1029,1029,1029,1029,1029,1029],"sr":[0,0,0,0,0,0,0,0,4,76,227,341,390,408,400,331,235,111,11,0,0,0,0,0,0,0,0,0,0,0,0,0,5,93,237,360,436,453,403,289,136,48,2,1,0,0,0,0,0,0,0,0,0,0,0,1,1,20,64,95,107,108,101,80,57,30,3,0,0,0,0,0,0,0,0,0,0,0,0,1,2,52,124,185,214,213,191,150,98,47,4,0,0,0,0,0,0,0,0,0,1,0,0,1,1,34,99,158,195,224,238,204,127,62,7,0,0,0,0,0,0,0,0,0,0,0,0,0,1,44,110,174,213,229,218,179,132,65,7,0,0,0,0,0,0,0,0,0,0,0,0,0,2,59,152,246,312,341,330,273,190,93,11,0,0,0,0,0,0,0,0,0,0,0,0,0,3,60,163,260,336,369,349,281,190,89,11,0,0,0,0,0]}};
+
+    function unpackFallback(name) {
+      const s = FALLBACK_SNAPSHOT[name] || FALLBACK_SNAPSHOT["서울"];
+      const start = new Date(s.t0 + ":00+09:00");
+      const time = [];
+      for (let i = 0; i < s.n; i++) {
+        const dt = new Date(start.getTime() + i * 3600000);
+        const kst = new Date(dt.getTime() + 9 * 3600000);
+        time.push(kst.toISOString().slice(0, 16));
+      }
+      return {
+        isFallback: true,
+        fallbackCity: FALLBACK_SNAPSHOT[name] ? name : "서울",
+        hourly: {
+          time,
+          temperature_2m: s.T,
+          temperature_2m_p10: s.T10,
+          temperature_2m_p90: s.T90,
+          dew_point_2m: s.Td,
+          precipitation: s.pm,
+          precipitation_p50: s.p50,
+          precipitation_p75: s.p75,
+          cloud_cover: s.cc,
+          cloud_cover_low: s.cl,
+          cloud_cover_mid: s.cm,
+          cloud_cover_high: s.ch,
+          wind_speed_10m: s.ws,
+          wind_direction_10m: s.wd,
+          pressure_msl: s.pr,
+          shortwave_radiation: s.sr
+        }
+      };
+    }
+
+    // =========================================================================
+    // 3. STATE & THRESHOLD PRESETS (Zero Percentage Binary Classification)
+    // =========================================================================
+    const THRESHOLD_MODES = {
+      standard: {
+        id: "standard",
+        short: "표준 판정",
+        title: "표준 (권장)",
+        desc: "64개 AI 시나리오 중 과반수 합의(P50 ≥ 0.1mm)일 때만 온다 판정",
+        eval: (p50, p75, mean) => p50 >= 0.1 ? { comes: true, mm: p50 } : { comes: false, mm: 0 }
+      },
+      sensitive: {
+        id: "sensitive",
+        short: "민감 판정",
+        title: "민감 (우산 챙김)",
+        desc: "약한 눈발·소나기 신호(P75 ≥ 0.1mm 또는 평균 ≥ 0.1mm)도 온다 판정",
+        eval: (p50, p75, mean) => (p50 >= 0.1 || p75 >= 0.1 || mean >= 0.1)
+          ? { comes: true, mm: p50 >= 0.1 ? p50 : (mean >= 0.1 ? mean : p75) }
+          : { comes: false, mm: 0 }
+      },
+      strict: {
+        id: "strict",
+        short: "확실함만",
+        title: "확실함만",
+        desc: "우산이 꼭 필요한 뚜렷한 강수(P50 ≥ 0.3mm)만 온다 판정",
+        eval: (p50, p75, mean) => p50 >= 0.3 ? { comes: true, mm: p50 } : { comes: false, mm: 0 }
+      }
+    };
+
+    function loadSavedThreshold() {
+      try {
+        const t = localStorage.getItem("wn3_threshold");
+        if (t && THRESHOLD_MODES[t]) return t;
+      } catch {}
+      return "standard";
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    const state = {
+      city: loadSavedCity(),
+      favorites: loadFavorites(),
+      raw: null,
+      isLive: false,
+      fetchedAt: null,
+      viewMode: "hourly",    // "hourly" | "daily"
+      dailyMetric: "precip", // "precip" | "wind" | "pressure"
+      dayCount: 10,          // up to 10 days in daily graph
+      threshold: loadSavedThreshold(),
+      selectedDayIdx: 0,
+      selectedSlotIdx: 0,
+      days: [],              // processed daily aggregates
+      hours: [],             // processed hourly records
+      nowIndex: 0,
+      skyAnimId: null,
+      skyParticles: []
+    };
+
+    function loadSavedCity() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("wn3_city"));
+        if (saved && typeof saved.lat === "number" && typeof saved.lon === "number") return saved;
+      } catch {}
+      return KR_CITIES[0];
+    }
+
+    function loadFavorites() {
+      const toObj = (entry) => {
+        if (entry && typeof entry === "object" && typeof entry.lat === "number" && typeof entry.lon === "number" && entry.name) {
+          return { name: entry.name, admin: entry.admin || "대한민국", lat: entry.lat, lon: entry.lon };
+        }
+        if (typeof entry === "string") {
+          const found = KR_CITIES.find(c => c.name === entry);
+          if (found) return { name: found.name, admin: found.admin, lat: found.lat, lon: found.lon };
+        }
+        return null;
+      };
+      try {
+        const saved = JSON.parse(localStorage.getItem("wn3_favs"));
+        if (Array.isArray(saved) && saved.length) {
+          const normalized = saved.map(toObj).filter(Boolean);
+          if (normalized.length) return normalized;
+        }
+      } catch {}
+      return DEFAULT_FAVS.map(toObj).filter(Boolean);
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem("wn3_city", JSON.stringify(state.city));
+        localStorage.setItem("wn3_favs", JSON.stringify(state.favorites));
+        localStorage.setItem("wn3_threshold", state.threshold);
+      } catch {}
+    }
+
+    // =========================================================================
+    // 4. METEOROLOGICAL PHYSICS (Humidity, Wet-Bulb Tw, Rain/Snow/Sleet, Feels Like)
+    // =========================================================================
+    function calcRH(T, Td) {
+      if (T == null || Td == null) return 50;
+      const es = Math.exp((17.625 * T) / (243.04 + T));
+      const e = Math.exp((17.625 * Td) / (243.04 + Td));
+      return Math.max(1, Math.min(100, Math.round((e / es) * 100)));
+    }
+
+    // Stull (2011) Wet-Bulb Temperature formula — accurate for Korean dry winter air
+    function calcWetBulb(T, rh) {
+      return T * Math.atan(0.151977 * Math.sqrt(rh + 8.313659))
+        + Math.atan(T + rh)
+        - Math.atan(rh - 1.676331)
+        + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh)
+        - 4.686035;
+    }
+
+    // Korean KMA-aligned Feels-Like (Wind Chill in cold, Heat Index in warm)
+    function calcFeelsLike(T, rh, windKmh) {
+      if (T <= 10 && windKmh >= 4.8) {
+        const vPow = Math.pow(windKmh, 0.16);
+        return 13.12 + 0.6215 * T - 11.37 * vPow + 0.3965 * T * vPow;
+      }
+      if (T >= 26) {
+        const Tw = calcWetBulb(T, rh);
+        return -0.2442 + 0.55399 * Tw + 0.45535 * T - 0.0022 * Tw * Tw + 0.00278 * Tw * T + 3.0;
+      }
+      return T;
+    }
+
+    function windDirKr(deg) {
+      const dirs = ["북", "북북동", "북동", "동북동", "동", "동남동", "남동", "남남동",
+                    "남", "남남서", "남서", "서남서", "서", "서북서", "북서", "북북서"];
+      const norm = (((Number(deg) || 0) % 360) + 360) % 360;
+      return dirs[Math.round(norm / 22.5) % 16];
+    }
+
+    function classifyPrecipType(T, Tw) {
+      if (Tw <= 0.5 || T <= 0.0) return "snow";
+      if (Tw <= 1.3 && T <= 3.0) return "sleet";
+      return "rain";
+    }
+
+    function classifySky(cloud, isNight) {
+      if (cloud < 25) return isNight ? "clear-night" : "clear-day";
+      if (cloud < 65) return isNight ? "partly-night" : "partly-day";
+      return "cloudy";
+    }
+
+    function conditionLabel(cond) {
+      const map = {
+        "rain": "비 옴",
+        "snow": "눈 옴",
+        "sleet": "진눈깨비",
+        "clear-day": "맑음",
+        "clear-night": "맑음",
+        "partly-day": "구름 조금",
+        "partly-night": "구름 조금",
+        "cloudy": "흐림"
+      };
+      return map[cond] || "맑음";
+    }
+
+    function precipLabel(type) {
+      if (type === "snow") return "눈 옴";
+      if (type === "rain") return "비 옴";
+      if (type === "sleet") return "진눈깨비";
+      return "안 옴";
+    }
+
+    function formatMM(val) {
+      if (!val || val < 0.05) return "0.0 mm";
+      return (val >= 10 ? val.toFixed(0) : val.toFixed(1)) + " mm";
+    }
+
+    function formatMMCompact(val) {
+      if (!val || val < 0.05) return "—";
+      return (val >= 10 ? val.toFixed(0) : val.toFixed(1)) + "mm";
+    }
+
+    // Approximate snow depth (cm) from liquid equivalent (mm) based on air temp
+    function approxSnowCm(mm, T) {
+      const ratio = T <= -4 ? 1.4 : (T <= -1 ? 1.1 : 0.8);
+      return (mm * ratio).toFixed(1);
+    }
+
+    // =========================================================================
+    // 5. CRISP CUSTOM SVG WEATHER ICONS (Unmistakable Rain vs Snow vs Sleet)
+    // =========================================================================
+    function weatherIconSVG(type, size = 36) {
+      const s = `width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"`;
+      if (type === "rain") {
+        // Dark-slate rain cloud + 3 bold vivid sky-blue teardrops
+        return `<svg ${s} aria-label="비">
+          <path d="M13 28h22a7.5 7.5 0 0 0 1.4-14.87A10.5 10.5 0 0 0 16.2 10.5 8 8 0 0 0 13 28Z" fill="#64748b" stroke="#94a3b8" stroke-width="1.5"/>
+          <path d="M16 33c0 2.2-1.8 4-3.2 4s-3.2-1.8-3.2-4c0-1.9 3.2-5.8 3.2-5.8S16 31.1 16 33Z" transform="translate(2 5)" fill="#0284c7" stroke="#38bdf8" stroke-width="1.2"/>
+          <path d="M26 35c0 2.4-1.9 4.3-3.4 4.3s-3.4-1.9-3.4-4.3c0-2.1 3.4-6.2 3.4-6.2S26 32.9 26 35Z" transform="translate(1.5 5)" fill="#0ea5e9" stroke="#7dd3fc" stroke-width="1.2"/>
+          <path d="M36 33c0 2.2-1.8 4-3.2 4s-3.2-1.8-3.2-4c0-1.9 3.2-5.8 3.2-5.8S36 31.1 36 33Z" transform="translate(1 5)" fill="#0284c7" stroke="#38bdf8" stroke-width="1.2"/>
+        </svg>`;
+      }
+      if (type === "snow") {
+        // Cool frost cloud + 2 crisp geometric 6-pointed icy-cyan snowflakes
+        return `<svg ${s} aria-label="눈">
+          <path d="M13 26h22a7.5 7.5 0 0 0 1.4-14.87A10.5 10.5 0 0 0 16.2 8.5 8 8 0 0 0 13 26Z" fill="#cbd5e1" stroke="#e2e8f0" stroke-width="1.5"/>
+          <g stroke="#22d3ee" stroke-width="2.1" stroke-linecap="round">
+            <line x1="16" y1="30" x2="16" y2="42"/>
+            <line x1="10.8" y1="33" x2="21.2" y2="39"/>
+            <line x1="21.2" y1="33" x2="10.8" y2="39"/>
+            <circle cx="16" cy="36" r="1.4" fill="#cffafe"/>
+          </g>
+          <g stroke="#67e8f9" stroke-width="2.1" stroke-linecap="round">
+            <line x1="32" y1="31" x2="32" y2="43"/>
+            <line x1="26.8" y1="34" x2="37.2" y2="40"/>
+            <line x1="37.2" y1="34" x2="26.8" y2="40"/>
+            <circle cx="32" cy="37" r="1.4" fill="#ecfeff"/>
+          </g>
+        </svg>`;
+      }
+      if (type === "sleet") {
+        // Cloud + left blue raindrop + right cyan snowflake (clear rain+snow mix)
+        return `<svg ${s} aria-label="진눈깨비">
+          <path d="M13 26h22a7.5 7.5 0 0 0 1.4-14.87A10.5 10.5 0 0 0 16.2 8.5 8 8 0 0 0 13 26Z" fill="#7c8ea6" stroke="#cbd5e1" stroke-width="1.5"/>
+          <path d="M18.5 36.5c0 2.4-1.9 4.3-3.5 4.3s-3.5-1.9-3.5-4.3c0-2.1 3.5-6.5 3.5-6.5s3.5 4.4 3.5 6.5Z" fill="#0ea5e9" stroke="#7dd3fc" stroke-width="1.2"/>
+          <g stroke="#67e8f9" stroke-width="2.1" stroke-linecap="round">
+            <line x1="32" y1="30" x2="32" y2="42"/>
+            <line x1="26.8" y1="33" x2="37.2" y2="39"/>
+            <line x1="37.2" y1="33" x2="26.8" y2="39"/>
+            <circle cx="32" cy="36" r="1.4" fill="#ecfeff"/>
+          </g>
+        </svg>`;
+      }
+      if (type === "clear-day") {
+        return `<svg ${s} aria-label="맑음">
+          <circle cx="24" cy="24" r="9.5" fill="#f59e0b" stroke="#fcd34d" stroke-width="1.5"/>
+          <g stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round">
+            <line x1="24" y1="6" x2="24" y2="10"/>
+            <line x1="24" y1="38" x2="24" y2="42"/>
+            <line x1="6" y1="24" x2="10" y2="24"/>
+            <line x1="38" y1="24" x2="42" y2="24"/>
+            <line x1="11.3" y1="11.3" x2="14.1" y2="14.1"/>
+            <line x1="33.9" y1="33.9" x2="36.7" y2="36.7"/>
+            <line x1="36.7" y1="11.3" x2="33.9" y2="14.1"/>
+            <line x1="14.1" y1="33.9" x2="11.3" y2="36.7"/>
+          </g>
+        </svg>`;
+      }
+      if (type === "clear-night") {
+        return `<svg ${s} aria-label="맑은 밤">
+          <path d="M31.5 31.2A11.8 11.8 0 0 1 17.8 14a11.8 11.8 0 1 0 16.2 16.2 12 12 0 0 1-2.5 1Z" fill="#fde68a" stroke="#fbbf24" stroke-width="1.4" stroke-linejoin="round"/>
+          <circle cx="34" cy="14" r="1.6" fill="#fef08a"/>
+          <circle cx="38" cy="20" r="1.1" fill="#fde68a"/>
+        </svg>`;
+      }
+      if (type === "partly-day") {
+        return `<svg ${s} aria-label="구름 조금">
+          <circle cx="19" cy="18" r="7" fill="#f59e0b"/>
+          <g stroke="#fbbf24" stroke-width="2" stroke-linecap="round">
+            <line x1="19" y1="6.5" x2="19" y2="9"/>
+            <line x1="8.5" y1="18" x2="11" y2="18"/>
+            <line x1="11.2" y1="10.2" x2="13" y2="12"/>
+            <line x1="26.8" y1="10.2" x2="25" y2="12"/>
+          </g>
+          <path d="M16 35h20a6.5 6.5 0 0 0 1.2-12.9A9 9 0 0 0 19.6 20a6.8 6.8 0 0 0-3.6 15Z" fill="#cbd5e1" stroke="#e2e8f0" stroke-width="1.4"/>
+        </svg>`;
+      }
+      if (type === "partly-night") {
+        return `<svg ${s} aria-label="구름 조금 밤">
+          <path d="M22.5 21.5A8 8 0 0 1 13.5 10a8 8 0 1 0 10.8 10.8 8 8 0 0 1-1.8.7Z" fill="#fde68a"/>
+          <path d="M16 35h20a6.5 6.5 0 0 0 1.2-12.9A9 9 0 0 0 19.6 20a6.8 6.8 0 0 0-3.6 15Z" fill="#94a3b8" stroke="#cbd5e1" stroke-width="1.4"/>
+        </svg>`;
+      }
+      // cloudy
+      return `<svg ${s} aria-label="흐림">
+        <path d="M12 34h24a7.5 7.5 0 0 0 1.3-14.9A10.2 10.2 0 0 0 17.5 16a7.8 7.8 0 0 0-5.5 18Z" fill="#94a3b8" stroke="#cbd5e1" stroke-width="1.5"/>
+      </svg>`;
+    }
+
+    // =========================================================================
+    // 6. DATA FETCHING (Google WeatherNext 3 exclusively via Open-Meteo)
+    // =========================================================================
+    async function fetchWeatherNext3(city, externalSignal) {
+      const url =
+        `https://ensemble-api.open-meteo.com/v1/ensemble` +
+        `?latitude=${city.lat.toFixed(4)}&longitude=${city.lon.toFixed(4)}` +
+        `&hourly=temperature_2m,temperature_2m_p10,temperature_2m_p90,dew_point_2m,` +
+        `precipitation,precipitation_p50,precipitation_p75,precipitation_p90,` +
+        `cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,` +
+        `wind_speed_10m,wind_direction_10m,pressure_msl,shortwave_radiation` +
+        `&models=google_weathernext3_ensemble_mean` +
+        `&timezone=Asia%2FSeoul&forecast_days=10`;
+
+      const ctrl = new AbortController();
+      const onExtAbort = () => ctrl.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) ctrl.abort();
+        else externalSignal.addEventListener("abort", onExtAbort, { once: true });
+      }
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (!data || !data.hourly || !Array.isArray(data.hourly.time)) {
+          throw new Error("Invalid payload");
+        }
+        return {
+          isFallback: false,
+          gridLat: data.latitude,
+          gridLon: data.longitude,
+          elevation: data.elevation,
+          hourly: data.hourly
+        };
+      } catch (err) {
+        clearTimeout(timer);
+        if (externalSignal && externalSignal.aborted) throw err;
+        return unpackFallback(city.name);
+      } finally {
+        if (externalSignal) externalSignal.removeEventListener("abort", onExtAbort);
+      }
+    }
+
+    // =========================================================================
+    // 7. PROCESS HOURLY & DAILY FORECASTS ACCORDING TO THRESHOLD
+    // =========================================================================
+    function getKstNowPrefix() {
+      const now = new Date();
+      const kst = new Date(now.getTime() + 9 * 3600000);
+      return kst.toISOString().slice(0, 13); // "YYYY-MM-DDTHH"
+    }
+
+    function processForecastData() {
+      if (!state.raw || !state.raw.hourly) return;
+      const h = state.raw.hourly;
+      const mode = THRESHOLD_MODES[state.threshold] || THRESHOLD_MODES.standard;
+      const n = h.time.length;
+      const nowPrefix = getKstNowPrefix();
+
+      let nowIdx = 0;
+      for (let i = 0; i < n; i++) {
+        if (h.time[i].slice(0, 13) <= nowPrefix) nowIdx = i;
+      }
+      state.nowIndex = nowIdx;
+
+      const sunCache = new Map();
+      const getSun = (dStr) => {
+        if (!sunCache.has(dStr)) {
+          sunCache.set(dStr, calcSunTimesKST(state.city.lat, state.city.lon, dStr));
+        }
+        return sunCache.get(dStr);
+      };
+
+      const hours = [];
+      for (let i = 0; i < n; i++) {
+        const timeStr = h.time[i];
+        const dateStr = timeStr.slice(0, 10);
+        const hourNum = parseInt(timeStr.slice(11, 13), 10);
+        const T = h.temperature_2m[i] ?? 0;
+        const T10 = h.temperature_2m_p10 ? (h.temperature_2m_p10[i] ?? T) : T;
+        const T90 = h.temperature_2m_p90 ? (h.temperature_2m_p90[i] ?? T) : T;
+        const Td = h.dew_point_2m ? (h.dew_point_2m[i] ?? (T - 5)) : (T - 5);
+        const rh = calcRH(T, Td);
+        const Tw = calcWetBulb(T, rh);
+        const p50 = h.precipitation_p50 ? (h.precipitation_p50[i] ?? 0) : 0;
+        const p75 = h.precipitation_p75 ? (h.precipitation_p75[i] ?? 0) : 0;
+        const pMean = h.precipitation ? (h.precipitation[i] ?? 0) : 0;
+        const cloud = h.cloud_cover ? (h.cloud_cover[i] ?? 0) : 0;
+        const cl = h.cloud_cover_low ? (h.cloud_cover_low[i] ?? 0) : 0;
+        const cm = h.cloud_cover_mid ? (h.cloud_cover_mid[i] ?? 0) : 0;
+        const ch = h.cloud_cover_high ? (h.cloud_cover_high[i] ?? 0) : 0;
+        const wsKmh = h.wind_speed_10m ? (h.wind_speed_10m[i] ?? 0) : 0;
+        const wsMs = wsKmh / 3.6;
+        const wd = h.wind_direction_10m ? (h.wind_direction_10m[i] ?? 0) : 0;
+        const pr = h.pressure_msl ? (h.pressure_msl[i] ?? 1013) : 1013;
+        const sr = h.shortwave_radiation ? (h.shortwave_radiation[i] ?? 0) : 0;
+        const feels = calcFeelsLike(T, rh, wsKmh);
+
+        const sun = getSun(dateStr);
+        const midMin = hourNum * 60 + 30;
+        const isNight = midMin < sun.sunriseMin || midMin >= sun.sunsetMin;
+        const res = mode.eval(p50, p75, pMean);
+        const precipType = res.comes ? classifyPrecipType(T, Tw) : "none";
+        const cond = res.comes ? precipType : classifySky(cloud, isNight);
+
+        hours.push({
+          idx: i, timeStr, dateStr, hourNum, isNight,
+          T, T10, T90, Td, rh, Tw, feels,
+          comes: res.comes,
+          mm: res.comes ? Math.max(0.1, Number(res.mm.toFixed(1))) : 0,
+          precipType,
+          cond,
+          cloud, cl, cm, ch,
+          wsKmh, wsMs, wd, pr, sr
+        });
+      }
+      state.hours = hours;
+
+      // Aggregate by date
+      const dayMap = new Map();
+      for (const hr of hours) {
+        if (!dayMap.has(hr.dateStr)) dayMap.set(hr.dateStr, []);
+        dayMap.get(hr.dateStr).push(hr);
+      }
+
+      const todayDate = hours[nowIdx]?.dateStr || hours[0]?.dateStr;
+      const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+      const days = [];
+      let dIndex = 0;
+
+      for (const [dateStr, list] of dayMap.entries()) {
+        if (dateStr < todayDate) continue;
+        const dt = new Date(dateStr + "T12:00:00+09:00");
+        const wdName = weekdays[dt.getUTCDay()];
+        const month = parseInt(dateStr.slice(5, 7), 10);
+        const day = parseInt(dateStr.slice(8, 10), 10);
+
+        let tMin = Infinity, tMax = -Infinity;
+        let totalMm = 0, rainHours = 0, snowHours = 0, sleetHours = 0;
+        let precipHourNums = [];
+        let cloudSum = 0;
+        let snowTempSum = 0;
+        let maxWindMs = 0;
+        let pressureSum = 0;
+
+        for (const hr of list) {
+          if (hr.T < tMin) tMin = hr.T;
+          if (hr.T > tMax) tMax = hr.T;
+          cloudSum += hr.cloud;
+          if (hr.wsMs > maxWindMs) maxWindMs = hr.wsMs;
+          pressureSum += hr.pr;
+          if (hr.comes) {
+            totalMm += hr.mm;
+            precipHourNums.push(hr.hourNum);
+            if (hr.precipType === "snow") { snowHours++; snowTempSum += hr.T; }
+            else if (hr.precipType === "sleet") sleetHours++;
+            else rainHours++;
+          }
+        }
+
+        const comes = precipHourNums.length > 0;
+        let mainType = "none";
+        if (comes) {
+          if (snowHours > 0 && rainHours > 0) mainType = "sleet";
+          else if (snowHours >= rainHours && snowHours >= sleetHours && snowHours > 0) mainType = "snow";
+          else if (sleetHours > rainHours && sleetHours > 0) mainType = "sleet";
+          else mainType = "rain";
+        }
+        const avgCloud = cloudSum / list.length;
+        const nowHrObj = hours[nowIdx];
+        const iconType = comes
+          ? mainType
+          : (dIndex === 0 && nowHrObj ? nowHrObj.cond : classifySky(avgCloud, false));
+
+        // Compute contiguous or min-max window text (e.g. "14~18시")
+        let windowText = "";
+        if (precipHourNums.length === 1) {
+          windowText = `${precipHourNums[0]}시`;
+        } else if (precipHourNums.length > 1) {
+          windowText = `${precipHourNums[0]}~${precipHourNums[precipHourNums.length - 1]}시`;
+        }
+
+        days.push({
+          dayIdx: dIndex,
+          dateStr,
+          dayNum: day,
+          shortDate: `${day}(${wdName})`,
+          label: dIndex === 0 ? "오늘" : (dIndex === 1 ? "내일" : `${month}/${day}`),
+          fullLabel: dIndex === 0 ? `오늘 (${month}/${day} ${wdName})` : (dIndex === 1 ? `내일 (${month}/${day} ${wdName})` : `${month}/${day} (${wdName})`),
+          weekday: wdName,
+          tMin, tMax,
+          comes,
+          mainType,
+          iconType,
+          totalMm: Number(totalMm.toFixed(1)),
+          rainHours, snowHours, sleetHours,
+          windowText,
+          avgSnowT: snowHours > 0 ? snowTempSum / snowHours : 0,
+          maxWindMs: Number(maxWindMs.toFixed(1)),
+          avgPressure: Math.round(pressureSum / list.length),
+          hours: list
+        });
+        dIndex++;
+      }
+
+      state.days = days;
+      if (state.selectedDayIdx >= days.length) state.selectedDayIdx = 0;
+    }
+
+    // Build native 1-hour slots for a given day (WeatherNext 3 native hourly output)
+    function buildSlotsForDay(dayIdx) {
+      const day = state.days[dayIdx];
+      if (!day) return [];
+      const rawHours = day.hours;
+
+      const nowHr = state.hours[state.nowIndex];
+      let list = rawHours;
+      if (dayIdx === 0 && nowHr) {
+        const startPos = rawHours.findIndex(h => h.idx >= state.nowIndex);
+        if (startPos > 0) {
+          const nextDay = state.days[1];
+          list = nextDay
+            ? rawHours.slice(startPos).concat(nextDay.hours.slice(0, Math.max(0, 24 - (rawHours.length - startPos))))
+            : rawHours.slice(startPos);
+        }
+      }
+
+      return list.map((hr, i) => ({
+        slotIdx: i,
+        timeLabel: hr.idx === state.nowIndex ? "지금" : `${hr.hourNum}시`,
+        rangeLabel: `${hr.dateStr.slice(5).replace("-", "/")} ${hr.hourNum}시`,
+        dayBadge: (i > 0 && hr.hourNum === 0)
+          ? (hr.dateStr === state.days[1]?.dateStr ? "내일" : `${parseInt(hr.dateStr.slice(5, 7), 10)}/${parseInt(hr.dateStr.slice(8, 10), 10)}`)
+          : null,
+        isNow: hr.idx === state.nowIndex,
+        T: hr.T,
+        T10: hr.T10,
+        T90: hr.T90,
+        feels: hr.feels,
+        rh: hr.rh,
+        Tw: hr.Tw,
+        Td: hr.Td,
+        comes: hr.comes,
+        mm: hr.mm,
+        precipType: hr.precipType,
+        cond: hr.cond,
+        cloud: hr.cloud,
+        wsMs: hr.wsMs,
+        wd: hr.wd,
+        pr: hr.pr,
+        sr: hr.sr
+      }));
+    }
+
+    // =========================================================================
+    // 8. RENDER ALL SECTIONS
+    // =========================================================================
+    function renderAll() {
+      renderFavChips();
+      renderThresholdOptions();
+      renderHero();
+      renderForecastSection();
+      renderMetricsGrid();
+      renderSunCard();
+    }
+
+    function renderFavChips() {
+      const wrap = document.getElementById("fav-chips");
+      wrap.innerHTML = state.favorites.map((fav, idx) => {
+        const active = state.city.name === fav.name &&
+          Math.abs((state.city.lat || 0) - fav.lat) < 0.05 &&
+          Math.abs((state.city.lon || 0) - fav.lon) < 0.05;
+        const safeName = escapeHTML(fav.name);
+        return `<button type="button" data-fav-idx="${idx}" data-fav="${safeName}"
+          class="px-3 py-1.5 rounded-full text-xs whitespace-nowrap transition ${
+            active
+              ? "bg-sky-600 text-white font-semibold"
+              : "surface-card text-muted hover:text-main"
+          }">${safeName}</button>`;
+      }).join("");
+    }
+
+    function renderThresholdOptions() {
+      const m = THRESHOLD_MODES[state.threshold] || THRESHOLD_MODES.standard;
+      document.getElementById("threshold-label-short").textContent = m.short;
+      const wrap = document.getElementById("threshold-options");
+      wrap.innerHTML = Object.values(THRESHOLD_MODES).map(opt => {
+        const active = opt.id === m.id;
+        return `<button type="button" data-threshold="${opt.id}"
+          class="text-left p-3 rounded-xl border transition ${
+            active
+              ? "border-sky-500 bg-sky-500/10 text-main"
+              : "border-hairline surface-subtle text-muted hover:text-main"
+          }">
+          <div class="text-xs font-bold flex items-center justify-between">
+            <span>${opt.title}</span>
+            ${active ? '<span class="text-rain-accent">선택됨</span>' : ''}
+          </div>
+          <p class="text-xs mt-1 opacity-85 leading-snug">${opt.desc}</p>
+        </button>`;
+      }).join("");
+    }
+
+    function formatKstTime(dateObj) {
+      try {
+        return new Intl.DateTimeFormat("ko-KR", {
+          timeZone: "Asia/Seoul",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false
+        }).format(dateObj);
+      } catch {
+        const kst = new Date(dateObj.getTime() + 9 * 3600000);
+        return kst.toISOString().slice(11, 16);
+      }
+    }
+
+    function renderHero() {
+      const now = state.hours[state.nowIndex];
+      const today = state.days[0];
+      if (!now || !today) return;
+
+      document.getElementById("city-title").textContent = state.city.name;
+      document.getElementById("city-sub").textContent = state.city.admin;
+
+      const srcPill = document.getElementById("data-source-pill");
+      if (state.isLive) {
+        const t = state.fetchedAt ? `${formatKstTime(state.fetchedAt)} KST 실시간` : "실시간";
+        const gridTip = (Number.isFinite(state.raw?.gridLat) && Number.isFinite(state.raw?.gridLon))
+          ? `WeatherNext 3 5km 격자 (${state.raw.gridLat.toFixed(2)}, ${state.raw.gridLon.toFixed(2)} · 고도 ${Math.round(state.raw.elevation || 0)}m)`
+          : "Google DeepMind WeatherNext 3 실시간";
+        srcPill.title = gridTip;
+        srcPill.innerHTML = `<span class="inline-flex items-center gap-1.5 text-dry-accent font-medium"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${t}</span>`;
+      } else {
+        srcPill.title = "외부 통신 제한으로 오프라인 스냅샷 표시 중";
+        srcPill.innerHTML = `<span class="text-warn-accent font-medium">오프라인 스냅샷 (${escapeHTML(state.raw.fallbackCity || "서울")})</span>`;
+      }
+
+      // Compute clear binary verdict for today & next precipitation event
+      const verdictBox = document.getElementById("hero-verdict-box");
+      const vIcon = document.getElementById("hero-verdict-icon");
+      const vTitle = document.getElementById("hero-verdict-title");
+      const vSub = document.getElementById("hero-verdict-sub");
+      const vMm = document.getElementById("hero-verdict-mm");
+
+      const remainingToday = today.hours.filter(h => h.idx >= state.nowIndex && h.comes);
+      const nextEvent = state.hours.slice(state.nowIndex).find(h => h.comes);
+
+      verdictBox.className = "rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 ";
+      if (now.comes) {
+        const cls = now.precipType === "snow" ? "badge-snow" : (now.precipType === "sleet" ? "badge-sleet" : "badge-rain");
+        verdictBox.className += cls;
+        vIcon.innerHTML = weatherIconSVG(now.precipType, 42);
+        const typeKr = now.precipType === "snow" ? "지금 눈 옴" : (now.precipType === "sleet" ? "지금 진눈깨비 옴" : "지금 비 옴");
+        vTitle.textContent = typeKr;
+        const remainSum = Number(remainingToday.reduce((a, b) => a + b.mm, 0).toFixed(1));
+        vSub.textContent = `현재 시간당 ${formatMM(now.mm)} · 오늘 남은 강수 총 ${formatMM(remainSum)}`;
+        vMm.innerHTML = `<div class="text-lg sm:text-xl font-bold">${formatMM(now.mm)}</div><div class="text-xs opacity-80">현재 1시간</div>`;
+      } else if (remainingToday.length > 0) {
+        const first = remainingToday[0];
+        const last = remainingToday[remainingToday.length - 1];
+        const remainSum = Number(remainingToday.reduce((a, b) => a + b.mm, 0).toFixed(1));
+        const hasSnow = remainingToday.some(h => h.precipType === "snow");
+        const hasRain = remainingToday.some(h => h.precipType === "rain");
+        const pType = (hasSnow && hasRain) ? "sleet" : (hasSnow ? "snow" : "rain");
+        verdictBox.className += pType === "snow" ? "badge-snow" : (pType === "sleet" ? "badge-sleet" : "badge-rain");
+        vIcon.innerHTML = weatherIconSVG(pType, 42);
+        vTitle.textContent = `오늘 ${first.hourNum}시부터 ${pType === "snow" ? "눈 옴" : (pType === "sleet" ? "눈·비 옴" : "비 옴")}`;
+        vSub.textContent = `예상 시간대 ${first.hourNum}~${last.hourNum}시 · 총 ${remainingToday.length}시간`;
+        vMm.innerHTML = `<div class="text-lg sm:text-xl font-bold">${formatMM(remainSum)}</div><div class="text-xs opacity-80">오늘 총 강수량</div>`;
+      } else {
+        verdictBox.className += "badge-dry";
+        vIcon.innerHTML = weatherIconSVG(now.cond, 42);
+        vTitle.textContent = "오늘 눈·비 안 옴";
+        if (nextEvent) {
+          const nextDayObj = state.days.find(d => d.dateStr === nextEvent.dateStr);
+          const dLabel = nextDayObj ? nextDayObj.fullLabel : nextEvent.dateStr.slice(5);
+          const pName = nextEvent.precipType === "snow" ? "눈 옴" : (nextEvent.precipType === "sleet" ? "진눈깨비" : "비 옴");
+          vSub.textContent = `다음 강수: ${dLabel} ${nextEvent.hourNum}시 ${pName} (${formatMM(nextDayObj?.totalMm || nextEvent.mm)})`;
+        } else {
+          vSub.textContent = `향후 ${Math.min(state.dayCount, state.days.length)}일간 눈·비 예보 없음`;
+        }
+        vMm.innerHTML = `<div class="text-sm font-bold">안 옴</div><div class="text-xs opacity-75">우산 불필요</div>`;
+      }
+
+      document.getElementById("hero-main-icon").innerHTML = weatherIconSVG(now.cond, 72);
+      document.getElementById("hero-temp").textContent = `${Math.round(now.T)}°`;
+      document.getElementById("hero-feels").textContent = `${Math.round(now.feels)}°`;
+      document.getElementById("hero-cond-text").textContent = conditionLabel(now.cond);
+      document.getElementById("hero-temp-meta").innerHTML =
+        `최저 <strong class="font-semibold text-main">${Math.round(today.tMin)}°</strong> / 최고 <strong class="font-semibold text-main">${Math.round(today.tMax)}°</strong>`;
+
+      document.getElementById("hero-side-precip").textContent =
+        today.comes ? `오늘 강수량: ${formatMM(today.totalMm)}` : `오늘 강수: 안 옴`;
+      document.getElementById("hero-side-wind").textContent =
+        `바람: ${windDirKr(now.wd)} ${now.wsMs.toFixed(1)} m/s`;
+      document.getElementById("hero-side-humidity").textContent =
+        `습도: ${now.rh}% · 습구 ${now.Tw.toFixed(1)}°C`;
+
+      // Bottom summary note inside Hero
+      const rainyDays = state.days.slice(0, state.dayCount).filter(d => d.comes);
+      const nextNote = document.getElementById("hero-next-precip-note");
+      if (rainyDays.length === 0) {
+        nextNote.innerHTML = `<span>향후 ${Math.min(state.dayCount, state.days.length)}일 요약: <strong class="text-main">눈·비 오는 날 없음</strong></span>
+          <span class="tabular-nums">AI 기온 범위(80%): ${Math.round(now.T10)}° ~ ${Math.round(now.T90)}°</span>`;
+      } else {
+        const listText = rainyDays.slice(0, 3).map(d =>
+          `<strong class="${d.mainType === 'snow' ? 'text-snow-accent' : 'text-rain-accent'}">${d.label}(${d.weekday}) ${precipLabel(d.mainType)} ${formatMM(d.totalMm)}</strong>`
+        ).join(" · ");
+        nextNote.innerHTML = `<span>강수 예정일: ${listText}</span>
+          <span class="tabular-nums">AI 기온 범위: ${Math.round(now.T10)}° ~ ${Math.round(now.T90)}°</span>`;
+      }
+
+      // Start subtle Weawow atmospheric animation matching current sky
+      startSkyAnimation(now.cond);
+    }
+
+    function renderForecastSection() {
+      const isHourly = state.viewMode === "hourly";
+      const hourlyView = document.getElementById("hourly-view");
+      const dailyView = document.getElementById("daily-view");
+      const btnHourly = document.getElementById("btn-mode-hourly");
+      const btnDaily = document.getElementById("btn-mode-daily");
+
+      hourlyView.classList.toggle("hidden", !isHourly);
+      dailyView.classList.toggle("hidden", isHourly);
+
+      btnHourly.classList.toggle("active", isHourly);
+      btnHourly.classList.toggle("text-muted", !isHourly);
+      btnHourly.setAttribute("aria-selected", String(isHourly));
+
+      btnDaily.classList.toggle("active", !isHourly);
+      btnDaily.classList.toggle("text-muted", isHourly);
+      btnDaily.setAttribute("aria-selected", String(!isHourly));
+
+      document.getElementById("forecast-heading").textContent = isHourly ? "시간별 예보" : "일별 예보";
+
+      if (isHourly) {
+        renderHourlyDayTabs();
+        renderHourlySection();
+      } else {
+        const visibleCount = Math.min(state.dayCount, state.days.length);
+        document.getElementById("forecast-subtitle").textContent =
+          `향후 ${visibleCount}일 · 요일 선택 시 1시간별 보기`;
+        document.querySelectorAll("#daily-metric-pills [data-daily-metric]").forEach(btn => {
+          btn.classList.toggle("active", btn.dataset.dailyMetric === state.dailyMetric);
+        });
+        renderDailyGraph();
+      }
+    }
+
+    function renderHourlyDayTabs() {
+      const wrap = document.getElementById("hourly-day-tabs");
+      const maxDays = Math.min(state.dayCount, state.days.length);
+      wrap.innerHTML = state.days.slice(0, maxDays).map(d => {
+        const active = d.dayIdx === state.selectedDayIdx;
+        const dot = d.comes
+          ? `<span class="w-1.5 h-1.5 rounded-full ${d.mainType === 'snow' ? 'bg-cyan-400' : 'bg-sky-400'}"></span>`
+          : "";
+        const tabLabel = d.dayIdx <= 1 ? `${d.label}(${d.weekday})` : d.shortDate;
+        return `<button type="button" role="tab" aria-selected="${active}" data-day-tab="${d.dayIdx}"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs whitespace-nowrap transition ${
+            active
+              ? "bg-sky-600 text-white font-semibold"
+              : "surface-subtle text-muted hover:text-main"
+          }">
+          <span>${tabLabel}</span>${dot}
+        </button>`;
+      }).join("");
+    }
+
+    function renderHourlySection() {
+      const day = state.days[state.selectedDayIdx];
+      if (!day) return;
+      const slots = buildSlotsForDay(state.selectedDayIdx);
+      if (!slots.length) return;
+
+      if (state.selectedSlotIdx >= slots.length) state.selectedSlotIdx = 0;
+
+      document.getElementById("forecast-subtitle").textContent =
+        `${day.fullLabel} · 1시간 간격 (${day.comes ? precipLabel(day.mainType) + " " + formatMM(day.totalMm) : "안 옴"})`;
+
+      // Fixed 1-hour native WeatherNext 3 resolution
+      const colW = 68;
+      const gap = 6;
+      const totalW = slots.length * colW + (slots.length - 1) * gap;
+
+      // 1) Synchronized Weawow-style Temperature Curve + Precipitation Bar SVG
+      renderHourlySVG(slots, colW, gap, totalW);
+
+      // 2) Aligned Time Columns
+      const colsEl = document.getElementById("hourly-columns");
+      colsEl.style.width = totalW + "px";
+      colsEl.innerHTML = slots.map((s, idx) => {
+        const isActive = idx === state.selectedSlotIdx;
+        const badgeCls = s.comes
+          ? (s.precipType === "snow" ? "badge-snow" : (s.precipType === "sleet" ? "badge-sleet" : "badge-rain"))
+          : "badge-dry-muted";
+        const verdictText = s.comes ? precipLabel(s.precipType) : "안 옴";
+        const mmColor = s.precipType === "snow" ? "text-snow-accent" : "text-rain-accent";
+
+        return `<button type="button" data-slot="${idx}" style="width:${colW}px"
+          class="hour-col ${isActive ? "active" : ""} shrink-0 rounded-xl py-2 px-1 flex flex-col items-center gap-1.5 text-center border border-transparent">
+          <div class="h-4 flex items-center justify-center">
+            ${s.dayBadge
+              ? `<span class="text-xs font-semibold text-rain-accent">${s.dayBadge}</span>`
+              : `<span class="text-xs ${s.isNow ? "font-bold text-rain-accent" : "text-muted"} tabular-nums">${s.timeLabel}</span>`
+            }
+          </div>
+          ${s.dayBadge ? `<div class="text-xs text-muted tabular-nums -mt-1">${s.timeLabel}</div>` : ""}
+          <div class="my-0.5">${weatherIconSVG(s.cond, 34)}</div>
+          <div class="text-sm font-bold text-main tabular-nums">${Math.round(s.T)}°</div>
+          <span class="px-1.5 py-0.5 rounded-md text-xs font-semibold leading-tight whitespace-nowrap ${badgeCls}">${verdictText}</span>
+          <div class="text-xs tabular-nums font-semibold h-4 ${s.comes ? mmColor : "text-muted"}">
+            ${s.comes ? formatMMCompact(s.mm) : "—"}
+          </div>
+          <div class="text-xs text-muted tabular-nums whitespace-nowrap">
+            체감 <span class="font-semibold text-main">${Math.round(s.feels)}°</span>
+          </div>
+        </button>`;
+      }).join("");
+
+      renderHourDetailBar(slots[state.selectedSlotIdx]);
+    }
+
+    function renderHourlySVG(slots, colW, gap, totalW) {
+      const container = document.getElementById("hourly-chart-container");
+      const h = 92;
+      const topPad = 24;
+      const bottomPad = 22;
+      const plotH = h - topPad - bottomPad;
+
+      const temps = slots.map(s => s.T);
+      const minT = Math.min(...temps);
+      const maxT = Math.max(...temps);
+      const spanT = Math.max(2, maxT - minT);
+
+      const maxMm = Math.max(1.0, ...slots.map(s => s.mm));
+
+      const pts = slots.map((s, i) => {
+        const x = i * (colW + gap) + colW / 2;
+        const y = topPad + (1 - (s.T - minT) / spanT) * plotH;
+        return { x, y, s };
+      });
+
+      // Smooth cubic bezier path for temperature curve
+      let lineD = `M ${pts[0].x} ${pts[0].y}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const cx = (p0.x + p1.x) / 2;
+        lineD += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+      }
+
+      const areaD = `${lineD} L ${pts[pts.length - 1].x} ${h - 4} L ${pts[0].x} ${h - 4} Z`;
+
+      // Precipitation bars (blue for rain, cyan for snow)
+      const bars = pts.map(({ x, s }) => {
+        if (!s.comes) return "";
+        const barH = Math.max(6, (s.mm / maxMm) * (h - 28));
+        const fill = s.precipType === "snow" ? "rgba(34, 211, 238, 0.35)" : "rgba(14, 165, 233, 0.35)";
+        const stroke = s.precipType === "snow" ? "#22d3ee" : "#0ea5e9";
+        const bw = Math.min(26, colW - 22);
+        return `<rect x="${x - bw / 2}" y="${h - 4 - barH}" width="${bw}" height="${barH}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+      }).join("");
+
+      const isLight = document.documentElement.classList.contains("light") || document.body.classList.contains("standalone-light");
+      const labelFill = isLight ? "#0f172a" : "#e2e8f0";
+      const lineStroke = isLight ? "#ea580c" : "#fb923c";
+
+      const dotsAndLabels = pts.map(({ x, y, s }, i) => {
+        const active = i === state.selectedSlotIdx;
+        return `
+          <circle cx="${x}" cy="${y}" r="${active ? 4.5 : 3}" fill="${active ? "#38bdf8" : lineStroke}" stroke="${isLight ? "#ffffff" : "#141e33"}" stroke-width="1.5"/>
+          <text x="${x}" y="${y - 9}" text-anchor="middle" font-size="12" font-weight="${active ? "700" : "500"}" fill="${labelFill}" class="tabular-nums">${Math.round(s.T)}°</text>
+        `;
+      }).join("");
+
+      container.innerHTML = `<svg width="${totalW}" height="${h}" viewBox="0 0 ${totalW} ${h}" class="block overflow-visible">
+        <defs>
+          <linearGradient id="tempFillGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${lineStroke}" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="${lineStroke}" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        ${bars}
+        <path d="${areaD}" fill="url(#tempFillGrad)"/>
+        <path d="${lineD}" fill="none" stroke="${lineStroke}" stroke-width="2.2" stroke-linecap="round"/>
+        ${dotsAndLabels}
+      </svg>`;
+    }
+
+    function renderHourDetailBar(s) {
+      const bar = document.getElementById("hour-detail-bar");
+      if (!s) { bar.innerHTML = ""; return; }
+      const precipDetail = s.comes
+        ? `<span class="font-bold ${s.precipType === "snow" ? "text-snow-accent" : "text-rain-accent"}">${precipLabel(s.precipType)} · ${formatMM(s.mm)}</span>${
+            s.precipType === "snow" ? ` <span class="text-muted">(적설 약 ${approxSnowCm(s.mm, s.T)}cm)</span>` : ""
+          }`
+        : `<span class="font-semibold text-dry-accent">안 옴</span>`;
+
+      bar.innerHTML = `
+        <div>
+          <div class="text-muted">선택 시각</div>
+          <div class="font-semibold text-main mt-0.5">${s.rangeLabel}</div>
+        </div>
+        <div>
+          <div class="text-muted">강수 판정</div>
+          <div class="mt-0.5">${precipDetail}</div>
+        </div>
+        <div>
+          <div class="text-muted">기온 / 체감 / 습구</div>
+          <div class="font-semibold text-main mt-0.5">${s.T.toFixed(1)}° / ${s.feels.toFixed(1)}° / ${s.Tw.toFixed(1)}°</div>
+        </div>
+        <div>
+          <div class="text-muted">바람 / 습도 / 구름</div>
+          <div class="font-semibold text-main mt-0.5">${windDirKr(s.wd)} ${s.wsMs.toFixed(1)}m/s · ${s.rh}% · ${s.cloud}%</div>
+        </div>
+      `;
+    }
+
+    function dailyVerticalBarGradient(minT, maxT) {
+      if (maxT <= 0) {
+        return "linear-gradient(180deg, #94a3b8 0%, #475569 100%)";
+      }
+      if (maxT >= 24) {
+        return "linear-gradient(180deg, #f97316 0%, #d97706 100%)";
+      }
+      return "linear-gradient(180deg, #eab308 0%, #9a6b16 100%)";
+    }
+
+    function renderDailyGraph() {
+      const colsEl = document.getElementById("daily-columns");
+      const visibleDays = state.days.slice(0, Math.min(state.dayCount, state.days.length));
+      if (!visibleDays.length) return;
+
+      const globalMin = Math.min(...visibleDays.map(d => d.tMin));
+      const globalMax = Math.max(...visibleDays.map(d => d.tMax));
+      const span = Math.max(4, globalMax - globalMin);
+
+      // Metric scaling for bottom-anchored bar sitting flush on horizontal hairline
+      const maxMm = Math.max(1.5, ...visibleDays.map(d => d.comes ? d.totalMm : 0));
+      const maxWind = Math.max(5.0, ...visibleDays.map(d => d.maxWindMs));
+      const minPr = Math.min(...visibleDays.map(d => d.avgPressure));
+      const maxPr = Math.max(...visibleDays.map(d => d.avgPressure));
+      const spanPr = Math.max(4, maxPr - minPr);
+
+      // Upper plot geometry: 214px total
+      // Temp capsule + High/Low labels stay strictly within y = 6..170px;
+      // Bottom metric bar occupies bottom 0..34px (y = 180..214px) -> guaranteed zero collision.
+      const barTopMin = 30;
+      const trackH = 114;
+
+      colsEl.innerHTML = visibleDays.map((d, i) => {
+        const isSelected = d.dayIdx === state.selectedDayIdx;
+        const isAlt = i % 2 === 0;
+
+        const rawTop = barTopMin + ((globalMax - d.tMax) / span) * trackH;
+        const rawBottom = barTopMin + ((globalMax - d.tMin) / span) * trackH;
+        const barH = Math.max(12, Math.round(rawBottom - rawTop));
+        let topPx = Math.round(rawTop);
+        if (topPx + barH > barTopMin + trackH) {
+          topPx = barTopMin + trackH - barH;
+        }
+        const highLabelTop = Math.max(6, topPx - 20);
+        const lowLabelTop = topPx + barH + 6;
+        const barGrad = dailyVerticalBarGradient(d.tMin, d.tMax);
+
+        // Bottom metric bar + primary value readout below divider
+        let bottomBarHTML = "";
+        let metricReadoutHTML = "";
+
+        if (state.dailyMetric === "precip") {
+          if (d.comes) {
+            const hPx = Math.max(10, Math.min(34, Math.round((d.totalMm / maxMm) * 34)));
+            const isSnow = d.mainType === "snow";
+            const isSleet = d.mainType === "sleet";
+            const bg = isSnow
+              ? "linear-gradient(180deg, rgba(34,211,238,0.82) 0%, rgba(6,182,212,0.18) 100%)"
+              : (isSleet
+                  ? "linear-gradient(180deg, rgba(56,189,248,0.82) 0%, rgba(34,211,238,0.2) 100%)"
+                  : "linear-gradient(180deg, rgba(14,165,233,0.88) 0%, rgba(2,132,199,0.2) 100%)");
+            const topBorder = isSnow ? "#67e8f9" : "#38bdf8";
+            bottomBarHTML = `<div style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:62%;height:${hPx}px;background:${bg};border-top:2px solid ${topBorder};border-radius:3px 3px 0 0;"></div>`;
+            metricReadoutHTML = `<span class="text-xs font-bold tabular-nums whitespace-nowrap ${isSnow ? "text-snow-accent" : "text-rain-accent"}">${formatMMCompact(d.totalMm)}</span>`;
+          } else {
+            metricReadoutHTML = `<span class="text-xs tabular-nums whitespace-nowrap text-muted">0mm</span>`;
+          }
+        } else if (state.dailyMetric === "wind") {
+          const hPx = Math.max(6, Math.min(34, Math.round((d.maxWindMs / maxWind) * 34)));
+          bottomBarHTML = `<div style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:62%;height:${hPx}px;background:linear-gradient(180deg, rgba(100,116,139,0.82) 0%, rgba(100,116,139,0.18) 100%);border-top:2px solid #94a3b8;border-radius:3px 3px 0 0;"></div>`;
+          metricReadoutHTML = `<span class="text-xs font-semibold tabular-nums whitespace-nowrap text-main">${d.maxWindMs.toFixed(1)}<span class="text-muted font-normal">m/s</span></span>`;
+        } else {
+          const norm = (d.avgPressure - minPr + 1) / (spanPr + 2);
+          const hPx = Math.max(8, Math.min(34, Math.round(norm * 34)));
+          bottomBarHTML = `<div style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:62%;height:${hPx}px;background:linear-gradient(180deg, rgba(16,185,129,0.78) 0%, rgba(16,185,129,0.16) 100%);border-top:2px solid #34d399;border-radius:3px 3px 0 0;"></div>`;
+          metricReadoutHTML = `<span class="text-xs font-semibold tabular-nums whitespace-nowrap text-dry-accent">${d.avgPressure}</span>`;
+        }
+
+        const badgeCls = d.comes
+          ? (d.mainType === "snow" ? "badge-snow" : (d.mainType === "sleet" ? "badge-sleet" : "badge-rain"))
+          : "badge-dry-muted";
+        const verdictText = d.comes ? precipLabel(d.mainType) : "안 옴";
+
+        return `<button type="button" data-daily-col="${d.dayIdx}" aria-label="${d.fullLabel} ${verdictText} 1시간별 예보 보기"
+          class="daily-col ${isSelected ? "selected" : ""} flex-1 min-w-[68px] flex flex-col items-stretch text-center cursor-pointer focus:outline-none">
+          <div class="relative w-full h-[214px] ${isAlt ? "daily-col-alt" : ""}">
+            <div class="absolute inset-x-0 text-center text-[13px] font-semibold text-main tabular-nums" style="top:${highLabelTop}px;line-height:1;">
+              ${Math.round(d.tMax)}°
+            </div>
+            <div class="rounded-full" style="position:absolute;left:50%;transform:translateX(-50%);width:8px;top:${topPx}px;height:${barH}px;background:${barGrad};"></div>
+            <div class="absolute inset-x-0 text-center text-[13px] font-medium text-muted tabular-nums" style="top:${lowLabelTop}px;line-height:1;">
+              ${Math.round(d.tMin)}°
+            </div>
+            ${bottomBarHTML}
+          </div>
+          <div class="w-full border-t border-hairline py-2.5 px-1 flex flex-col items-center gap-1.5">
+            <div class="h-4 flex items-center justify-center">${metricReadoutHTML}</div>
+            <div class="my-0.5">${weatherIconSVG(d.iconType, 32)}</div>
+            <span class="px-1.5 py-0.5 rounded-md text-xs font-semibold leading-tight whitespace-nowrap ${badgeCls}">${verdictText}</span>
+            <div class="text-xs tabular-nums whitespace-nowrap ${d.dayIdx === 0 ? "font-bold text-rain-accent" : "font-medium text-main"}">${d.shortDate}</div>
+          </div>
+        </button>`;
+      }).join("");
+    }
+
+    function renderMetricsGrid() {
+      const now = state.hours[state.nowIndex];
+      const next3 = state.hours[Math.min(state.hours.length - 1, state.nowIndex + 3)];
+      if (!now) return;
+
+      document.getElementById("detail-time-label").textContent = `${now.dateStr.slice(5).replace("-", "/")} ${now.hourNum}시 기준`;
+
+      const prDiff = next3 ? next3.pr - now.pr : 0;
+      const prTrend = prDiff >= 2 ? "상승 추세" : (prDiff <= -2 ? "하강 추세" : "안정적");
+      const humidStatus = now.rh < 35 ? "건조함" : (now.rh > 75 ? "습함" : "쾌적함");
+      const solarDesc = now.sr <= 5 ? "야간 (일사 없음)" : (now.sr < 200 ? "약한 햇빛" : (now.sr < 500 ? "보통 햇빛" : "강한 햇빛"));
+      const windLevel = now.wsMs < 3.4 ? "약한 바람" : (now.wsMs < 8 ? "보통 바람" : (now.wsMs < 14 ? "강한 바람" : "매우 강한 바람"));
+
+      const cards = [
+        {
+          label: "체감온도",
+          value: `${now.feels.toFixed(1)}°`,
+          sub: `실제 ${now.T.toFixed(1)}° · AI 범위 ${Math.round(now.T10)}~${Math.round(now.T90)}°`,
+          extra: `<div class="text-xs text-muted mt-1.5">습구온도 ${now.Tw.toFixed(1)}°C (눈·비 기준)</div>`
+        },
+        {
+          label: "습도 · 이슬점",
+          value: `${now.rh}%`,
+          sub: `${humidStatus} · 이슬점 ${now.Td.toFixed(1)}°C`,
+          extra: `<div class="w-full h-1.5 rounded-full temp-range-track mt-2 overflow-hidden"><div class="h-full rounded-full bg-sky-400" style="width:${now.rh}%"></div></div>`
+        },
+        {
+          label: "바람",
+          value: `${now.wsMs.toFixed(1)} m/s`,
+          sub: `${windDirKr(now.wd)}풍 · ${windLevel}`,
+          extra: `<div class="flex items-center gap-2 mt-1.5 text-xs text-muted">
+            <span class="inline-flex items-center justify-center w-6 h-6 rounded-full surface-subtle">
+              <svg class="w-3.5 h-3.5 text-sky-400" style="transform:rotate(${(now.wd + 180) % 360}deg)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <path d="M12 19V5m0 0-5 5m5-5 5 5"/>
+              </svg>
+            </span>
+            <span>시속 ${now.wsKmh.toFixed(0)} km/h</span>
+          </div>`
+        },
+        {
+          label: "해면기압",
+          value: `${now.pr} hPa`,
+          sub: `${now.pr >= 1018 ? "고기압권" : (now.pr <= 1005 ? "저기압권" : "평년 기압")} · ${prTrend}`,
+          extra: `<div class="w-full h-1.5 rounded-full temp-range-track mt-2 overflow-hidden"><div class="h-full rounded-full bg-emerald-400" style="width:${Math.max(8, Math.min(100, ((now.pr - 980) / 60) * 100))}%"></div></div>`
+        },
+        {
+          label: "구름량",
+          value: `${now.cloud}%`,
+          sub: `하층 ${now.cl}% · 중층 ${now.cm}% · 상층 ${now.ch}%`,
+          extra: `<div class="grid grid-cols-3 gap-1 mt-2">
+            <div class="h-1.5 rounded-full temp-range-track overflow-hidden"><div class="h-full bg-slate-400" style="width:${now.cl}%"></div></div>
+            <div class="h-1.5 rounded-full temp-range-track overflow-hidden"><div class="h-full bg-slate-400" style="width:${now.cm}%"></div></div>
+            <div class="h-1.5 rounded-full temp-range-track overflow-hidden"><div class="h-full bg-slate-400" style="width:${now.ch}%"></div></div>
+          </div>`
+        },
+        {
+          label: "일사량",
+          value: `${now.sr} W/m²`,
+          sub: solarDesc,
+          extra: `<div class="w-full h-1.5 rounded-full temp-range-track mt-2 overflow-hidden"><div class="h-full rounded-full bg-amber-400" style="width:${Math.min(100, (now.sr / 850) * 100)}%"></div></div>`
+        }
+      ];
+
+      document.getElementById("metrics-grid").innerHTML = cards.map(c => `
+        <div class="surface-card rounded-2xl p-3.5 flex flex-col justify-between">
+          <div>
+            <div class="text-xs text-muted font-medium">${c.label}</div>
+            <div class="text-xl font-bold text-main tabular-nums mt-1">${c.value}</div>
+            <div class="text-xs text-muted mt-0.5">${c.sub}</div>
+          </div>
+          ${c.extra}
+        </div>
+      `).join("");
+    }
+
+    function calcSunTimesKST(lat, lon, dateStr) {
+      // NOAA Solar Equation evaluated at KST (UTC+9) solar noon; accurate to ±1 min
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const a = Math.floor((14 - m) / 12);
+      const y1 = y + 4800 - a;
+      const m1 = m + 12 * a - 3;
+      const jdn = d + Math.floor((153 * m1 + 2) / 5) + 365 * y1 + Math.floor(y1 / 4) - Math.floor(y1 / 100) + Math.floor(y1 / 400) - 32045;
+      const jd = jdn - 0.5 + 3 / 24;
+      const jc = (jd - 2451545.0) / 36525.0;
+
+      const d2r = x => x * Math.PI / 180;
+      const r2d = x => x * 180 / Math.PI;
+
+      const geomMeanLongSun = (280.46646 + jc * (36000.76983 + jc * 0.0003032)) % 360;
+      const geomMeanAnomSun = 357.52911 + jc * (35999.05029 - 0.0001537 * jc);
+      const eccent = 0.016708634 - jc * (0.000042037 + 0.0000001267 * jc);
+      const sunEqOfCtr = Math.sin(d2r(geomMeanAnomSun)) * (1.914602 - jc * (0.004817 + 0.000014 * jc))
+        + Math.sin(d2r(2 * geomMeanAnomSun)) * (0.019993 - 0.000101 * jc)
+        + Math.sin(d2r(3 * geomMeanAnomSun)) * 0.000289;
+      const sunTrueLong = geomMeanLongSun + sunEqOfCtr;
+      const sunAppLong = sunTrueLong - 0.00569 - 0.00478 * Math.sin(d2r(125.04 - 1934.136 * jc));
+      const meanObliq = 23 + (26 + ((21.448 - jc * (46.815 + jc * (0.00059 - jc * 0.001813))) / 60)) / 60;
+      const obliqCorr = meanObliq + 0.00256 * Math.cos(d2r(125.04 - 1934.136 * jc));
+      const sunDeclin = r2d(Math.asin(Math.sin(d2r(obliqCorr)) * Math.sin(d2r(sunAppLong))));
+
+      const varY = Math.tan(d2r(obliqCorr / 2)) ** 2;
+      const eqOfTime = 4 * r2d(
+        varY * Math.sin(2 * d2r(geomMeanLongSun))
+        - 2 * eccent * Math.sin(d2r(geomMeanAnomSun))
+        + 4 * eccent * varY * Math.sin(d2r(geomMeanAnomSun)) * Math.cos(2 * d2r(geomMeanLongSun))
+        - 0.5 * varY * varY * Math.sin(4 * d2r(geomMeanLongSun))
+        - 1.25 * eccent * eccent * Math.sin(2 * d2r(geomMeanAnomSun))
+      );
+
+      const cosHA = (Math.cos(d2r(90.833)) / (Math.cos(d2r(lat)) * Math.cos(d2r(sunDeclin))))
+        - Math.tan(d2r(lat)) * Math.tan(d2r(sunDeclin));
+      const ha = r2d(Math.acos(Math.max(-1, Math.min(1, cosHA))));
+
+      const solarNoonMin = Math.round(720 - 4 * lon - eqOfTime + 540);
+      const sunriseMin = Math.round((720 - 4 * lon - eqOfTime + 540) - ha * 4);
+      const sunsetMin = Math.round((720 - 4 * lon - eqOfTime + 540) + ha * 4);
+
+      const fmt = mins => {
+        const mNorm = ((mins % 1440) + 1440) % 1440;
+        return `${String(Math.floor(mNorm / 60)).padStart(2, "0")}:${String(mNorm % 60).padStart(2, "0")}`;
+      };
+      return {
+        sunriseMin,
+        sunsetMin,
+        noonMin: solarNoonMin,
+        sunrise: fmt(sunriseMin),
+        sunset: fmt(sunsetMin),
+        noon: fmt(solarNoonMin),
+        daylightMin: Math.max(0, sunsetMin - sunriseMin)
+      };
+    }
+
+    function getCurrentKstMinutes() {
+      try {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Seoul",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false
+        }).formatToParts(new Date());
+        const h = parseInt(parts.find(p => p.type === "hour")?.value || "0", 10);
+        const m = parseInt(parts.find(p => p.type === "minute")?.value || "0", 10);
+        return (h % 24) * 60 + m;
+      } catch {
+        const kst = new Date(Date.now() + 9 * 3600000);
+        return kst.getUTCHours() * 60 + kst.getUTCMinutes();
+      }
+    }
+
+    function formatDurationKr(mins) {
+      const m = Math.max(0, Math.round(mins));
+      const h = Math.floor(m / 60);
+      const r = m % 60;
+      if (h === 0) return `${r}분`;
+      if (r === 0) return `${h}시간`;
+      return `${h}시간 ${r}분`;
+    }
+
+    function renderSunCard() {
+      const card = document.getElementById("sun-card");
+      const today = state.days[0];
+      if (!card || !today) return;
+
+      const sun = calcSunTimesKST(state.city.lat, state.city.lon, today.dateStr);
+      const tomorrow = state.days[1] ? calcSunTimesKST(state.city.lat, state.city.lon, state.days[1].dateStr) : null;
+      const nowMin = getCurrentKstMinutes();
+      const isDay = nowMin >= sun.sunriseMin && nowMin <= sun.sunsetMin;
+      const isBeforeRise = nowMin < sun.sunriseMin;
+
+      document.getElementById("sun-daylight-label").textContent = `낮 길이 ${formatDurationKr(sun.daylightMin)}`;
+      document.getElementById("sun-rise-time").textContent = sun.sunrise;
+      document.getElementById("sun-set-time").textContent = sun.sunset;
+
+      let centerStatus = "";
+      if (isDay) {
+        centerStatus = `<div class="text-xs text-muted">일몰까지</div><div class="text-sm font-semibold text-main mt-0.5">${formatDurationKr(sun.sunsetMin - nowMin)}</div>`;
+      } else if (isBeforeRise) {
+        centerStatus = `<div class="text-xs text-muted">일출까지</div><div class="text-sm font-semibold text-main mt-0.5">${formatDurationKr(sun.sunriseMin - nowMin)}</div>`;
+      } else {
+        const nextRiseText = tomorrow ? tomorrow.sunrise : sun.sunrise;
+        centerStatus = `<div class="text-xs text-muted">내일 일출</div><div class="text-sm font-semibold text-main mt-0.5">${nextRiseText}</div>`;
+      }
+      document.getElementById("sun-center-status").innerHTML = centerStatus;
+
+      // Build smooth Weawow-style horizon solar path SVG
+      const isLight = document.documentElement.classList.contains("light") || document.body.classList.contains("standalone-light");
+      const w = 360, h = 92;
+      const x0 = 44, x1 = 316, yH = 72, amp = 52;
+      const xAt = t => x0 + (x1 - x0) * t;
+      const yAt = t => yH - amp * Math.sin(Math.PI * t);
+
+      // Full curve (including subtle below-horizon tails)
+      const tailPts = [];
+      for (let i = -3; i <= 39; i++) {
+        const t = i / 36;
+        tailPts.push(`${xAt(t).toFixed(1)},${yAt(t).toFixed(1)}`);
+      }
+      const fullCurveD = `M ${tailPts.join(" L ")}`;
+
+      // Daytime arc (t = 0..1)
+      const dayPts = [];
+      for (let i = 0; i <= 36; i++) {
+        const t = i / 36;
+        dayPts.push([xAt(t), yAt(t)]);
+      }
+      const dayArcD = `M ${dayPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" L ")}`;
+
+      let progressSVG = "";
+      let markerSVG = "";
+      const trackStroke = isLight ? "rgba(100,116,139,0.28)" : "rgba(148,163,184,0.28)";
+      const horizonStroke = isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.22)";
+
+      if (isDay) {
+        const p = Math.max(0, Math.min(1, (nowMin - sun.sunriseMin) / Math.max(1, sun.sunsetMin - sun.sunriseMin)));
+        const steps = Math.max(2, Math.round(p * 36));
+        const progPts = [];
+        for (let i = 0; i <= steps; i++) {
+          const t = (i / steps) * p;
+          progPts.push([xAt(t), yAt(t)]);
+        }
+        const progLineD = `M ${progPts.map(pt => `${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(" L ")}`;
+        const lastPt = progPts[progPts.length - 1];
+        const progAreaD = `${progLineD} L ${lastPt[0].toFixed(1)},${yH} L ${x0},${yH} Z`;
+
+        progressSVG = `
+          <path d="${progAreaD}" fill="url(#sunArcFill)"/>
+          <path d="${progLineD}" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round"/>
+        `;
+        markerSVG = `
+          <circle cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="10" fill="rgba(251,191,36,0.22)"/>
+          <circle cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1].toFixed(1)}" r="5.5" fill="#fbbf24" stroke="${isLight ? "#ffffff" : "#141e33"}" stroke-width="2"/>
+        `;
+      } else {
+        // Nighttime: show soft filled reference arc + subtle below-horizon position dot
+        const fullAreaD = `${dayArcD} L ${x1},${yH} L ${x0},${yH} Z`;
+        const nt = isBeforeRise ? -0.055 : 1.055;
+        const nx = xAt(nt), ny = yAt(nt);
+        progressSVG = `<path d="${fullAreaD}" fill="url(#sunArcNight)"/>`;
+        markerSVG = `
+          <circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="4.5" fill="${isLight ? "#64748b" : "#94a3b8"}" stroke="${isLight ? "#ffffff" : "#141e33"}" stroke-width="1.5"/>
+        `;
+      }
+
+      document.getElementById("sun-arc-wrap").innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-[88px] sm:h-[96px] block overflow-visible" aria-hidden="true">
+          <defs>
+            <linearGradient id="sunArcFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f59e0b" stop-opacity="${isLight ? "0.26" : "0.32"}"/>
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02"/>
+            </linearGradient>
+            <linearGradient id="sunArcNight" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f59e0b" stop-opacity="${isLight ? "0.1" : "0.12"}"/>
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          <path d="${fullCurveD}" fill="none" stroke="${trackStroke}" stroke-width="1.8" stroke-dasharray="4 4"/>
+          <line x1="12" y1="${yH}" x2="${w - 12}" y2="${yH}" stroke="${horizonStroke}" stroke-width="1.2"/>
+          ${progressSVG}
+          <circle cx="${x0}" cy="${yH}" r="3.5" fill="#f59e0b"/>
+          <circle cx="${x1}" cy="${yH}" r="3.5" fill="#ea580c"/>
+          <text x="${w / 2}" y="13" text-anchor="middle" font-size="12" fill="${isLight ? "#64748b" : "#94a3b8"}" class="tabular-nums">남중 ${sun.noon}</text>
+          ${markerSVG}
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 9. SUBTLE ATMOSPHERIC SKY CANVAS (Weawow Mood — adapts to theme)
+    // =========================================================================
+    function startSkyAnimation(cond) {
+      const canvas = document.getElementById("sky-canvas");
+      if (!canvas) return;
+      if (state.skyAnimId) cancelAnimationFrame(state.skyAnimId);
+
+      const ctx = canvas.getContext("2d");
+      const resize = () => {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        canvas.width = Math.max(300, Math.floor(rect.width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(180, Math.floor(rect.height * (window.devicePixelRatio || 1)));
+      };
+      resize();
+
+      const isLight = document.documentElement.classList.contains("light") || document.body.classList.contains("standalone-light");
+      const count = cond === "rain" ? 42 : (cond === "snow" || cond === "sleet" ? 36 : (cond === "clear-night" ? 28 : 0));
+      state.skyParticles = Array.from({ length: count }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        vx: cond === "rain" ? -1.4 : (Math.random() - 0.5) * 0.7,
+        vy: cond === "rain" ? (6 + Math.random() * 5) : (cond === "snow" || cond === "sleet" ? (0.7 + Math.random() * 1.1) : 0),
+        r: cond === "snow" || cond === "sleet" ? (1.6 + Math.random() * 2.4) : (1 + Math.random() * 1.5),
+        a: 0.25 + Math.random() * 0.55
+      }));
+
+      function drawFrame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Soft meteorological atmospheric top glow (no neon, no purple)
+        const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        if (cond === "rain" || cond === "sleet") {
+          grad.addColorStop(0, isLight ? "rgba(14,165,233,0.12)" : "rgba(14,165,233,0.16)");
+          grad.addColorStop(1, "rgba(14,165,233,0)");
+        } else if (cond === "snow") {
+          grad.addColorStop(0, isLight ? "rgba(6,182,212,0.12)" : "rgba(34,211,238,0.15)");
+          grad.addColorStop(1, "rgba(34,211,238,0)");
+        } else if (cond === "clear-day") {
+          grad.addColorStop(0, isLight ? "rgba(245,158,11,0.14)" : "rgba(56,189,248,0.14)");
+          grad.addColorStop(1, "rgba(245,158,11,0)");
+        } else if (cond === "clear-night") {
+          grad.addColorStop(0, isLight ? "rgba(56,189,248,0.09)" : "rgba(30,64,175,0.22)");
+          grad.addColorStop(1, "rgba(15,23,42,0)");
+        } else {
+          grad.addColorStop(0, isLight ? "rgba(100,116,139,0.1)" : "rgba(148,163,184,0.1)");
+          grad.addColorStop(1, "rgba(148,163,184,0)");
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (count === 0) return;
+
+        for (const p of state.skyParticles) {
+          if (cond === "rain") {
+            ctx.strokeStyle = isLight ? `rgba(2,132,199,${p.a * 0.65})` : `rgba(56,189,248,${p.a * 0.7})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + p.vx * 2, p.y + p.vy * 2);
+            ctx.stroke();
+            p.x += p.vx; p.y += p.vy;
+            if (p.y > canvas.height) { p.y = -12; p.x = Math.random() * canvas.width; }
+          } else if (cond === "snow" || cond === "sleet") {
+            ctx.fillStyle = isLight ? `rgba(14,116,144,${p.a * 0.65})` : `rgba(165,243,252,${p.a * 0.85})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            p.x += p.vx + Math.sin(p.y * 0.02) * 0.3;
+            p.y += p.vy;
+            if (p.y > canvas.height) { p.y = -6; p.x = Math.random() * canvas.width; }
+          } else if (cond === "clear-night") {
+            ctx.fillStyle = isLight ? `rgba(14,116,144,${p.a * 0.25})` : `rgba(226,232,240,${p.a * 0.6})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r * 0.85, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (cond === "rain" || cond === "snow" || cond === "sleet") {
+          state.skyAnimId = requestAnimationFrame(drawFrame);
+        }
+      }
+      drawFrame();
+    }
+
+    // =========================================================================
+    // 10. SEARCH (KOREAN 시·군·구·읍·면·동) & GPS REVERSE GEOCODING
+    // =========================================================================
+    let geocodeTimer = null;
+    let geocodeAbort = null;
+    const geocodeCache = new Map();
+    const METRO_CITIES = new Set([
+      "서울특별시", "부산광역시", "대구광역시", "인천광역시",
+      "광주광역시", "대전광역시", "울산광역시", "세종특별자치시"
+    ]);
+    const ADMIN_ADDR_TYPES = new Set([
+      "suburb", "quarter", "neighbourhood", "borough", "city_district",
+      "district", "town", "village", "hamlet", "city", "county",
+      "province", "state", "legal", "administrative"
+    ]);
+    const SHORT_SIDO = {
+      "서울특별시": "서울", "부산광역시": "부산", "대구광역시": "대구",
+      "인천광역시": "인천", "광주광역시": "광주", "대전광역시": "대전",
+      "울산광역시": "울산", "세종특별자치시": "세종"
+    };
+
+    function placeKey(p) {
+      return `${p.name}|${p.admin}`;
+    }
+
+    function isFavoritedPlace(p) {
+      return state.favorites.some(f => placeKey(f) === placeKey(p));
+    }
+
+    function parseKoreanNominatim(item, isReverse = false) {
+      const addr = item.address || {};
+      const lat = parseFloat(item.lat);
+      const lon = parseFloat(item.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+      const rawCity = addr.city || "";
+      const sido = addr.province || addr.state || (METRO_CITIES.has(rawCity) ? rawCity : "");
+      const sigun = (!METRO_CITIES.has(rawCity) && rawCity) ? rawCity : (addr.county || "");
+      let gu = addr.borough || "";
+      if (!gu && addr.city_district && addr.city_district.endsWith("구")) gu = addr.city_district;
+      if (!gu && addr.district && addr.district.endsWith("구")) gu = addr.district;
+
+      const dongCandidates = [
+        addr.quarter, addr.suburb, addr.town, addr.neighbourhood, addr.legal, addr.village, addr.hamlet
+      ].filter(Boolean);
+
+      // Prefer 읍/면/동/가 name cleanly
+      let dong = "";
+      if (isReverse) {
+        // For reverse geocoding, prefer 행정동/읍/면 (suburb/quarter/town) before 리(village)
+        dong = addr.suburb || addr.quarter || addr.town || addr.neighbourhood || addr.village || "";
+        // If both town (애월읍/대관령면) and village (애월리/횡계리) exist, prefer 읍/면 as primary
+        if (addr.town && (addr.town.endsWith("읍") || addr.town.endsWith("면"))) {
+          dong = addr.town;
+        }
+        // If quarter is a real 동 (e.g. 정자동) and suburb is just a region name (분당), prefer quarter
+        if (addr.quarter && (addr.quarter.endsWith("동") || addr.quarter.endsWith("가")) && (!addr.suburb || !addr.suburb.endsWith("동"))) {
+          dong = addr.quarter;
+        }
+      } else {
+        const itemName = (item.name || "").trim();
+        if (itemName && /[동읍면리가]$/.test(itemName)) {
+          dong = itemName;
+        } else {
+          dong = dongCandidates.find(x => /[동읍면리가]$/.test(x)) || dongCandidates[0] || "";
+        }
+      }
+
+      const itemName = (item.name || "").trim();
+      const addrType = item.addresstype || item.type || "";
+      const isAdminPlace = ADMIN_ADDR_TYPES.has(addrType) || item.category === "boundary" || item.category === "place";
+
+      // Build concise, unmistakable Korean display name & full admin subtitle
+      let name = "";
+      let admin = "";
+
+      if (!isReverse && (addrType === "borough" || (itemName && itemName.endsWith("구") && !dong))) {
+        const gName = gu || itemName;
+        const parent = sigun || SHORT_SIDO[sido] || "";
+        const ambiguousGu = new Set(["중구", "동구", "서구", "남구", "북구", "강서구"]);
+        name = (ambiguousGu.has(gName) && parent) ? `${parent} ${gName}` : gName;
+        admin = [sido, sigun].filter(Boolean).join(" ") || "대한민국";
+      } else if (!isReverse && (addrType === "city" || addrType === "county" || (itemName && /[시군]$/.test(itemName) && !dong && !gu))) {
+        name = itemName || sigun || sido;
+        admin = sido && sido !== name ? sido : "대한민국";
+      } else if (dong) {
+        const parentUnit = gu || sigun || SHORT_SIDO[sido] || "";
+        name = (parentUnit && parentUnit !== dong) ? `${parentUnit} ${dong}` : dong;
+        const adminParts = [sido, sigun, gu].filter(Boolean);
+        if (isReverse && addr.town && addr.village && dong === addr.town) {
+          adminParts.push(addr.town, addr.village);
+        }
+        admin = [...new Set(adminParts)].join(" ") || "대한민국";
+      } else if (gu) {
+        const parent = sigun || SHORT_SIDO[sido] || "";
+        name = parent ? `${parent} ${gu}` : gu;
+        admin = [sido, sigun].filter(Boolean).join(" ") || "대한민국";
+      } else {
+        name = itemName || sigun || sido || "알 수 없는 위치";
+        admin = [sido, sigun, gu].filter(Boolean).join(" ") || "대한민국";
+      }
+
+      return {
+        name,
+        admin,
+        lat,
+        lon,
+        rawName: itemName,
+        hasGu: Boolean(gu || sigun),
+        isAdminPlace,
+        importance: Number(item.importance || 0),
+        isMetro: METRO_CITIES.has(sido) || sido === "경기도"
+      };
+    }
+
+    function openSearchModal() {
+      const modal = document.getElementById("search-modal");
+      const input = document.getElementById("search-input");
+      modal.classList.remove("hidden");
+      input.value = "";
+      renderSearchResults("", [], false);
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closeSearchModal() {
+      document.getElementById("search-modal").classList.add("hidden");
+      if (geocodeAbort) { geocodeAbort.abort(); geocodeAbort = null; }
+    }
+
+    function scorePlaceMatch(item, q) {
+      const ql = q.toLowerCase();
+      const nl = item.name.toLowerCase();
+      const rl = (item.rawName || item.name).toLowerCase();
+      const al = item.admin.toLowerCase();
+      let score = 0;
+      if (nl === ql || rl === ql) score += 120;
+      else if (nl.endsWith(" " + ql) || nl.startsWith(ql)) score += 95;
+      else if (nl.includes(ql)) score += 75;
+      else if (al.includes(ql)) score += 35;
+      else score += 15; // alias match
+      if (item.isAdminPlace !== false) score += 25;
+      if (item.hasGu) score += 10;
+      if (item.isMetro) score += 6;
+      score += Math.min(20, (item.importance || 0) * 30);
+      return score;
+    }
+
+    function renderSearchResults(query, remoteResults = [], isLoading = false) {
+      const rawQ = query.trim();
+      const tokens = rawQ.toLowerCase().split(/\s+/).filter(Boolean);
+
+      const localMatches = tokens.length
+        ? KR_CITIES.filter(c => {
+            const hay = `${c.name} ${c.admin} ${c.alias || ""}`.toLowerCase();
+            return tokens.every(tok => hay.includes(tok));
+          }).map(c => ({
+            ...c,
+            rawName: c.name,
+            hasGu: true,
+            isAdminPlace: true,
+            importance: 0.45,
+            isMetro: METRO_CITIES.has(c.admin.split(" ")[0]) || c.admin.startsWith("경기도")
+          }))
+        : [
+            ...state.favorites,
+            ...KR_CITIES.filter(c => !state.favorites.some(f => placeKey(f) === placeKey(c))).slice(0, 12)
+          ];
+
+      let merged = [];
+      if (!tokens.length) {
+        merged = localMatches;
+      } else {
+        const combined = [...remoteResults, ...localMatches];
+        // Deduplicate by exact key OR same display name within ~3km (prefer richer admin/gu info)
+        for (const item of combined) {
+          const dupIdx = merged.findIndex(m =>
+            placeKey(m) === placeKey(item) ||
+            (m.name === item.name && Math.hypot(m.lat - item.lat, m.lon - item.lon) < 0.03) ||
+            ((m.rawName && item.rawName && m.rawName === item.rawName) && Math.hypot(m.lat - item.lat, m.lon - item.lon) < 0.025)
+          );
+          if (dupIdx === -1) {
+            merged.push(item);
+          } else {
+            const existing = merged[dupIdx];
+            const itemBetter = (item.hasGu && !existing.hasGu) ||
+              (item.admin.length > existing.admin.length && item.isAdminPlace && !existing.isAdminPlace);
+            if (itemBetter) merged[dupIdx] = item;
+          }
+        }
+        merged.sort((a, b) => scorePlaceMatch(b, rawQ) - scorePlaceMatch(a, rawQ));
+        merged = merged.slice(0, 16);
+      }
+
+      const wrap = document.getElementById("search-results");
+      let html = "";
+      if (isLoading && tokens.length) {
+        html += `<div class="px-3 py-2 text-xs text-rain-accent flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full border-2 border-current border-t-transparent animate-spin"></span>
+          <span>전국 시·구·동 주소 검색 중...</span>
+        </div>`;
+      }
+
+      if (!merged.length && !isLoading) {
+        wrap.innerHTML = `<div class="p-6 text-center text-xs text-muted space-y-1">
+          <div>검색 결과가 없습니다.</div>
+          <div>예: <strong>서대문구</strong>, <strong>홍제동</strong>, <strong>분당구 정자동</strong>, <strong>해운대구 우동</strong></div>
+        </div>`;
+        wrap._items = [];
+        return;
+      }
+
+      html += merged.map((c, idx) => {
+        const isFav = isFavoritedPlace(c);
+        return `<div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl hover:bg-slate-500/10 transition">
+          <button type="button" data-pick-city="${idx}" class="flex-1 text-left min-w-0">
+            <div class="text-sm font-semibold text-main truncate">${escapeHTML(c.name)}</div>
+            <div class="text-xs text-muted truncate">${escapeHTML(c.admin)} (${c.lat.toFixed(3)}, ${c.lon.toFixed(3)})</div>
+          </button>
+          <button type="button" data-toggle-fav-idx="${idx}" title="즐겨찾기"
+            class="p-1.5 rounded-lg text-sm ${isFav ? "text-amber-400" : "text-muted hover:text-main"}">
+            ${isFav ? "★" : "☆"}
+          </button>
+        </div>`;
+      }).join("");
+
+      wrap.innerHTML = html;
+      wrap._items = merged;
+    }
+
+    async function fetchNominatimQuery(q, signal) {
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&countrycodes=kr&accept-language=ko&limit=10`;
+      const res = await fetch(url, { signal, headers: { "Accept": "application/json" } });
+      if (!res.ok) throw new Error("Nominatim HTTP " + res.status);
+      const raw = await res.json();
+      return (Array.isArray(raw) ? raw : []).map(r => parseKoreanNominatim(r, false)).filter(Boolean);
+    }
+
+    async function searchRemoteGeocode(q) {
+      const trimmed = q.trim();
+      if (trimmed.length < 2) return;
+
+      if (geocodeCache.has(trimmed)) {
+        renderSearchResults(trimmed, geocodeCache.get(trimmed), false);
+        return;
+      }
+
+      if (geocodeAbort) geocodeAbort.abort();
+      geocodeAbort = new AbortController();
+      const { signal } = geocodeAbort;
+
+      renderSearchResults(trimmed, [], true);
+
+      try {
+        let items = await fetchNominatimQuery(trimmed, signal);
+        const adminOnly = items.filter(x => x.isAdminPlace);
+
+        // Some Korean legal dongs are indexed with "1가" (e.g., 성수동 -> 성수동1가, 영등포동 -> 영등포동1가)
+        if (adminOnly.length === 0 && /동$/.test(trimmed)) {
+          try {
+            const gaItems = await fetchNominatimQuery(trimmed + "1가", signal);
+            items = [...gaItems.filter(x => x.isAdminPlace), ...items];
+          } catch {}
+        }
+
+        // Prefer real administrative places over bus stops/roads when administrative matches exist
+        const hasAdmin = items.some(x => x.isAdminPlace);
+        const filtered = hasAdmin ? items.filter(x => x.isAdminPlace) : items;
+
+        geocodeCache.set(trimmed, filtered);
+        if (document.getElementById("search-input").value.trim() === trimmed) {
+          renderSearchResults(trimmed, filtered, false);
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        // Graceful fallback to Open-Meteo Geocoding only if Nominatim is unreachable
+        try {
+          const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=8&language=ko&format=json`;
+          const res = await fetch(url, { signal });
+          if (res.ok) {
+            const data = await res.json();
+            const fb = (data.results || [])
+              .filter(r => r.country_code === "KR")
+              .sort((a, b) => (b.population || 0) - (a.population || 0))
+              .slice(0, 6)
+              .map(r => ({
+                name: r.name,
+                admin: [r.admin1, r.admin2].filter(Boolean).join(" ") || "대한민국",
+                lat: r.latitude,
+                lon: r.longitude,
+                rawName: r.name,
+                hasGu: Boolean(r.admin2),
+                isAdminPlace: true,
+                importance: 0.2,
+                isMetro: false
+              }));
+            if (document.getElementById("search-input").value.trim() === trimmed) {
+              renderSearchResults(trimmed, fb, false);
+            }
+            return;
+          }
+        } catch {}
+        if (document.getElementById("search-input").value.trim() === trimmed) {
+          renderSearchResults(trimmed, [], false);
+        }
+      }
+    }
+
+    async function reverseGeocodeKorean(lat, lon) {
+      const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&addressdetails=1&accept-language=ko&zoom=14`;
+      const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (!res.ok) throw new Error("Reverse HTTP " + res.status);
+      const data = await res.json();
+      if (!data || data.error) throw new Error("Reverse empty");
+      return parseKoreanNominatim(data, true);
+    }
+
+    function selectCity(cityObj) {
+      state.city = {
+        name: cityObj.name,
+        admin: cityObj.admin,
+        lat: Number(cityObj.lat),
+        lon: Number(cityObj.lon)
+      };
+      state.selectedDayIdx = 0;
+      state.selectedSlotIdx = 0;
+      const hw = document.getElementById("hourly-scroll-wrap");
+      if (hw) hw.scrollLeft = 0;
+      const dt = document.getElementById("hourly-day-tabs");
+      if (dt) dt.scrollLeft = 0;
+      const dw = document.getElementById("daily-scroll-wrap");
+      if (dw) dw.scrollLeft = 0;
+      saveState();
+      closeSearchModal();
+      loadWeather();
+    }
+
+    function requestGPS() {
+      if (!navigator.geolocation) {
+        showBanner("이 브라우저에서는 GPS 위치를 지원하지 않습니다. 상단 검색에서 구·동 이름을 입력해 주세요.", "warn");
+        return;
+      }
+      showBanner("정밀 GPS로 현재 위치(시·구·동)를 확인하는 중...", "info");
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const accText = Number.isFinite(accuracy) && accuracy > 0 ? ` · GPS ±${Math.round(accuracy)}m` : " · GPS";
+          try {
+            const resolved = await reverseGeocodeKorean(latitude, longitude);
+            if (resolved && resolved.name) {
+              hideBanner();
+              selectCity({
+                name: resolved.name,
+                admin: `${resolved.admin}${accText}`,
+                lat: latitude,
+                lon: longitude
+              });
+              return;
+            }
+          } catch {}
+
+          // Fallback only if reverse geocoding is offline: still pass exact GPS lat/lon to WeatherNext 3
+          let nearest = KR_CITIES[0];
+          let minD = Infinity;
+          for (const c of KR_CITIES) {
+            const d = Math.hypot(c.lat - latitude, c.lon - longitude);
+            if (d < minD) { minD = d; nearest = c; }
+          }
+          const label = minD < 0.2 ? `현재 위치 (${nearest.name})` : "현재 위치";
+          hideBanner();
+          selectCity({
+            name: label,
+            admin: `${minD < 0.2 ? nearest.admin : ""}${minD < 0.2 ? " · " : ""}${latitude.toFixed(4)}, ${longitude.toFixed(4)}${accText}`,
+            lat: latitude,
+            lon: longitude
+          });
+        },
+        (err) => {
+          if (err && err.code === 1) {
+            showBanner("위치 권한이 차단되었습니다. 미리보기 창에서는 위치 권한이 제한될 수 있으니, 상단 검색에서 구·동 이름을 직접 검색하거나 크롬 웹 주소로 열어 주세요.", "warn");
+          } else {
+            showBanner("현재 위치를 가져오지 못했습니다. 상단 검색에서 구·동 이름을 입력해 주세요.", "warn");
+          }
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+      );
+    }
+
+    function showBanner(msg, kind = "info") {
+      const el = document.getElementById("status-banner");
+      el.classList.remove("hidden");
+      const tone = kind === "warn" ? "text-warn-accent" : "text-rain-accent";
+      el.innerHTML = `<span class="${tone}">${escapeHTML(msg)}</span>
+        <button type="button" onclick="hideBanner()" class="text-muted hover:text-main shrink-0">닫기</button>`;
+    }
+
+    function hideBanner() {
+      document.getElementById("status-banner").classList.add("hidden");
+    }
+
+    // =========================================================================
+    // 11. MAIN LOADER & EVENT WIRING
+    // =========================================================================
+    let weatherReqId = 0;
+    let weatherAbort = null;
+    let weatherInFlight = false;
+    let lastFetchStartedAt = 0;
+
+    async function loadWeather() {
+      const reqId = ++weatherReqId;
+      if (weatherAbort) weatherAbort.abort();
+      weatherAbort = new AbortController();
+      weatherInFlight = true;
+      lastFetchStartedAt = Date.now();
+
+      const icon = document.getElementById("refresh-icon");
+      icon.classList.add("animate-spin");
+      try {
+        const res = await fetchWeatherNext3(state.city, weatherAbort.signal);
+        if (reqId !== weatherReqId) return; // Ignore stale response after fast city switch
+        state.raw = res;
+        state.isLive = !res.isFallback;
+        state.fetchedAt = new Date();
+        processForecastData();
+        renderAll();
+
+        if (res.isFallback) {
+          showBanner(
+            `미리보기 환경의 외부 통신 제한으로 저장된 실제 WeatherNext 3 스냅샷(${res.fallbackCity} · 12/29 기준)을 표시 중입니다. 크롬 브라우저에서 직접 열면 전국 모든 지역 실시간 갱신이 작동합니다.`,
+            "warn"
+          );
+        } else {
+          hideBanner();
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      } finally {
+        if (reqId === weatherReqId) {
+          weatherInFlight = false;
+          icon.classList.remove("animate-spin");
+        }
+      }
+    }
+
+    function autoRefreshOnOpen() {
+      // Refresh every time the app/shortcut is opened or resumed (3s guard avoids duplicate fire on cold boot)
+      if (weatherInFlight) return;
+      if (Date.now() - lastFetchStartedAt < 3000) return;
+      loadWeather();
+    }
+
+    function syncThemeColorMeta() {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (!meta) return;
+      const isLight = document.documentElement.classList.contains("light") || document.body.classList.contains("standalone-light");
+      meta.setAttribute("content", isLight ? "#f4f7fb" : "#0c1322");
+    }
+
+    // Detect whether host injected Antigravity theme tokens; if standalone browser, show Light/Dark toggle
+    function initStandaloneTheme() {
+      const hostBg = getComputedStyle(document.documentElement).getPropertyValue("--background").trim();
+      const btn = document.getElementById("btn-theme");
+      if (!hostBg) {
+        btn.classList.remove("hidden");
+        const saved = localStorage.getItem("wn3_standalone_theme");
+        if (saved === "light") document.body.classList.add("standalone-light");
+      }
+      syncThemeColorMeta();
+    }
+
+    // Wire events
+    document.getElementById("btn-open-search").addEventListener("click", openSearchModal);
+    document.getElementById("btn-close-search").addEventListener("click", closeSearchModal);
+    document.getElementById("search-modal").addEventListener("click", (e) => {
+      if (e.target.id === "search-modal") closeSearchModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const modal = document.getElementById("search-modal");
+        if (modal && !modal.classList.contains("hidden")) closeSearchModal();
+      }
+    });
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      const q = e.target.value;
+      const trimmed = q.trim();
+      clearTimeout(geocodeTimer);
+      if (trimmed.length < 2) {
+        if (geocodeAbort) { geocodeAbort.abort(); geocodeAbort = null; }
+        renderSearchResults(q, [], false);
+        return;
+      }
+      if (geocodeCache.has(trimmed)) {
+        renderSearchResults(trimmed, geocodeCache.get(trimmed), false);
+        return;
+      }
+      renderSearchResults(trimmed, [], true);
+      geocodeTimer = setTimeout(() => searchRemoteGeocode(trimmed), 400);
+    });
+    document.getElementById("search-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(geocodeTimer);
+        searchRemoteGeocode(e.target.value);
+      }
+    });
+    document.getElementById("btn-run-search").addEventListener("click", () => {
+      clearTimeout(geocodeTimer);
+      searchRemoteGeocode(document.getElementById("search-input").value);
+    });
+    document.getElementById("search-results").addEventListener("click", (e) => {
+      const items = document.getElementById("search-results")._items || [];
+      const pick = e.target.closest("[data-pick-city]");
+      if (pick) {
+        const idx = parseInt(pick.dataset.pickCity, 10);
+        const item = items[idx];
+        if (item) selectCity(item);
+        return;
+      }
+      const fav = e.target.closest("[data-toggle-fav-idx]");
+      if (fav) {
+        const idx = parseInt(fav.dataset.toggleFavIdx, 10);
+        const item = items[idx];
+        if (!item) return;
+        const key = placeKey(item);
+        if (state.favorites.some(f => placeKey(f) === key)) {
+          state.favorites = state.favorites.filter(f => placeKey(f) !== key);
+        } else {
+          state.favorites.unshift({ name: item.name, admin: item.admin, lat: Number(item.lat), lon: Number(item.lon) });
+        }
+        saveState();
+        renderFavChips();
+        const curQ = document.getElementById("search-input").value.trim();
+        renderSearchResults(curQ, geocodeCache.get(curQ) || [], false);
+      }
+    });
+
+    document.getElementById("fav-chips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-fav-idx]");
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.favIdx, 10);
+      const found = state.favorites[idx];
+      if (found) selectCity(found);
+    });
+
+    document.getElementById("btn-gps").addEventListener("click", requestGPS);
+    document.getElementById("btn-refresh").addEventListener("click", loadWeather);
+
+    document.getElementById("btn-settings").addEventListener("click", () => {
+      document.getElementById("settings-panel").classList.toggle("hidden");
+    });
+    document.getElementById("btn-close-settings").addEventListener("click", () => {
+      document.getElementById("settings-panel").classList.add("hidden");
+    });
+    document.getElementById("threshold-options").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-threshold]");
+      if (!btn) return;
+      state.threshold = btn.dataset.threshold;
+      saveState();
+      processForecastData();
+      renderAll();
+    });
+
+    function jumpToDayHourly(dayIdx, focusFirstWet = true) {
+      state.selectedDayIdx = dayIdx;
+      state.viewMode = "hourly";
+      const slots = buildSlotsForDay(dayIdx);
+      let targetSlot = 0;
+      if (focusFirstWet && dayIdx > 0) {
+        const wetIdx = slots.findIndex(s => s.comes);
+        if (wetIdx >= 0) targetSlot = wetIdx;
+      }
+      state.selectedSlotIdx = targetSlot;
+      renderForecastSection();
+
+      const scrollWrap = document.getElementById("hourly-scroll-wrap");
+      if (scrollWrap) {
+        scrollWrap.scrollLeft = targetSlot > 1 ? Math.max(0, (targetSlot - 1) * 74) : 0;
+      }
+      const activeTab = document.querySelector(`#hourly-day-tabs [data-day-tab="${dayIdx}"]`);
+      if (activeTab && activeTab.scrollIntoView) {
+        activeTab.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
+    }
+
+    document.getElementById("btn-mode-hourly").addEventListener("click", () => {
+      if (state.viewMode === "hourly") return;
+      state.viewMode = "hourly";
+      renderForecastSection();
+    });
+
+    document.getElementById("btn-mode-daily").addEventListener("click", () => {
+      if (state.viewMode === "daily") return;
+      state.viewMode = "daily";
+      renderForecastSection();
+    });
+
+    document.getElementById("daily-columns").addEventListener("click", (e) => {
+      const col = e.target.closest("[data-daily-col]");
+      if (!col) return;
+      const idx = parseInt(col.dataset.dailyCol, 10);
+      if (!Number.isNaN(idx)) jumpToDayHourly(idx, true);
+    });
+
+    document.getElementById("daily-metric-pills").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-daily-metric]");
+      if (!btn) return;
+      const metric = btn.dataset.dailyMetric;
+      if (!metric || state.dailyMetric === metric) return;
+      state.dailyMetric = metric;
+      renderForecastSection();
+    });
+
+    document.getElementById("hourly-day-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-day-tab]");
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.dayTab, 10);
+      if (!Number.isNaN(idx)) jumpToDayHourly(idx, false);
+    });
+
+    document.getElementById("hourly-columns").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-slot]");
+      if (!btn) return;
+      state.selectedSlotIdx = parseInt(btn.dataset.slot, 10);
+      renderHourlySection();
+    });
+
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      document.body.classList.toggle("standalone-light");
+      localStorage.setItem("wn3_standalone_theme", document.body.classList.contains("standalone-light") ? "light" : "dark");
+      syncThemeColorMeta();
+      renderAll();
+    });
+
+    // Live theme sync inside Antigravity preview pane
+    window.addEventListener("themechange", () => {
+      syncThemeColorMeta();
+      renderAll();
+    });
+
+    // Auto-refresh every time the Chrome shortcut / tab is opened or brought back to foreground
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        autoRefreshOnOpen();
+      }
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) {
+        loadWeather();
+      } else {
+        autoRefreshOnOpen();
+      }
+    });
+    window.addEventListener("focus", () => {
+      autoRefreshOnOpen();
+    });
+    window.addEventListener("online", () => {
+      loadWeather();
+    });
+
+    window.addEventListener("resize", () => {
+      const now = state.hours[state.nowIndex];
+      if (now) startSkyAnimation(now.cond);
+    });
+
+    // Boot
+    initStandaloneTheme();
+    loadWeather();
+  </script>
+</body>
+</html>
